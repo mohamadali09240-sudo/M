@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>غيمة VR - حاسبة وتحكم</title>
+  <style>
+    :root {
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --panel: rgba(15, 23, 42, 0.88);
+      --cloud-scale: 0.88;
+      --cloud-x: 50%;
+      --cloud-y: 50%;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #000;
+      font-family: system-ui, -apple-system, sans-serif;
+      touch-action: none;
+    }
+    .views { position: fixed; inset: 0; display: flex; }
+    .eye { position: relative; flex: 1; height: 100%; overflow: hidden; background: #000; }
+    .eye.split-line { border-left: 2px solid rgba(255,255,255,0.25); }
+    video { width: 100%; height: 100%; object-fit: cover; }
+
+    .reticle {
+      position: absolute; width: 32px; height: 32px;
+      border: 2.5px solid var(--accent); border-radius: 50%;
+      transform: translate(-50%, -50%); pointer-events: none;
+      z-index: 25; left: 50%; top: 50%;
+      box-shadow: 0 0 12px rgba(56,189,248,0.85);
+    }
+    .reticle.hit { border-color: var(--ok); background: rgba(34,197,94,0.25); transform: translate(-50%,-50%) scale(0.75); }
+
+    .cloud-wrap {
+      position: fixed;
+      left: var(--cloud-x); top: var(--cloud-y);
+      transform: translate(-50%, -50%) scale(var(--cloud-scale));
+      z-index: 30;
+    }
+    .cloud-wrap.hidden { display: none; }
+
+    .cloud {
+      width: min(300px, 88vw); padding: 15px;
+      background: rgba(241,245,249,0.84); backdrop-filter: blur(10px);
+      border-radius: 46px; box-shadow: 0 20px 44px rgba(0,0,0,0.48);
+    }
+    .drag-bar {
+      text-align: center; font-size: 12px; font-weight: 700;
+      color: #0f172a; background: rgba(148,163,184,0.35);
+      border-radius: 999px; padding: 4px 10px; margin-bottom: 8px;
+      cursor: grab;
+    }
+    .ai-row { display: flex; gap: 6px; margin-bottom: 8px; }
+    .ai-row input {
+      flex: 1; min-width: 0; padding: 8px 10px; border-radius: 12px;
+      border: 0; background: rgba(15,23,42,0.88); color: #fff; font-size: 12px;
+    }
+    .ai-row button {
+      padding: 8px 1
+    
