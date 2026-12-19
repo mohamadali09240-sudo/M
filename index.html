@@ -1,470 +1,544 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AR Combat — Desert Eagle</title>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>AR Floating Screen - Vision Style</title>
+
+  <!-- مكتبات MediaPipe المجانية لتتبع اليد -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+
   <style>
-    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
-    html, body {
-      margin: 0; padding: 0; width: 100%; height: 100%;
-      overflow: hidden; background: #05070b; color: #f8fafc;
-      font-family: system-ui, -apple-system, sans-serif;
-    }
-    video {
-      position: fixed; inset: 0; width: 100%; height: 100%;
-      object-fit: cover; z-index: 1; background: #000; pointer-events: none;
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
 
-    .gun-wrap {
-      position: fixed; right: -8px; bottom: 78px; z-index: 5;
-      width: min(64vw, 290px); pointer-events: none;
-      transform-origin: 78% 72%; transition: transform 0.08s ease-out;
-      filter: drop-shadow(0 16px 22px rgba(0,0,0,0.85));
-    }
-    .gun-wrap.kick { transform: translate(14px, -22px) rotate(14deg) scale(1.05); }
-    .muzzle {
-      position: absolute; left: 2px; top: 14px;
-      width: 64px; height: 64px; border-radius: 50%;
-      background: radial-gradient(circle, #fff 0%, #fde047 35%, rgba(249,115,22,0.85) 60%, transparent 78%);
-      opacity: 0; transform: scale(0.5); transition: 0.06s; pointer-events: none;
-    }
-    .gun-wrap.kick .muzzle { opacity: 1; transform: scale(1.15); }
-    body.scope .gun-wrap { display: none; }
-
-    .crosshair {
-      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
-      width: 30px; height: 30px; border: 2px solid rgba(34,197,94,0.9);
-      border-radius: 50%; z-index: 8; pointer-events: none;
-    }
-    .crosshair::after {
-      content: ""; position: absolute; left: 50%; top: 50%;
-      transform: translate(-50%, -50%); width: 5px; height: 5px;
-      background: #ef4444; border-radius: 50%;
-    }
-    .scope-overlay {
-      position: fixed; inset: 0; z-index: 9; pointer-events: none;
-      opacity: 0; transition: opacity 0.15s;
-      background: radial-gradient(circle at 50% 50%, transparent 0%, transparent 29%, rgba(0,0,0,0.94) 31%, #000 100%);
-    }
-    .scope-ring {
-      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-      width: min(74vmin, 330px); height: min(74vmin, 330px);
-      border: 4px solid #334155; border-radius: 50%;
-    }
-    .scope-h, .scope-v { position: absolute; background: rgba(255,255,255,0.85); }
-    .scope-h { left: 0; right: 0; top: 50%; height: 1.5px; transform: translateY(-50%); }
-    .scope-v { top: 0; bottom: 0; left: 50%; width: 1.5px; transform: translateX(-50%); }
-    .scope-dot {
-      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-      width: 6px; height: 6px; border-radius: 50%; background: #ef4444;
-    }
-    body.scope .scope-overlay { opacity: 1; }
-    body.scope .crosshair { opacity: 0; }
-
-    .flash {
-      position: fixed; inset: 0; background: rgba(239,68,68,0.48);
-      z-index: 12; pointer-events: none; opacity: 0; transition: opacity 0.14s;
-    }
-    .hs-banner {
-      position: fixed; top: 22%; left: 50%; transform: translateX(-50%);
-      z-index: 15; pointer-events: none; font-size: 20px; font-weight: 900;
-      color: #facc15; text-shadow: 0 2px 14px rgba(0,0,0,0.95);
-      opacity: 0; transition: opacity 0.2s;
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
 
-    .top-hud {
-      position: fixed; top: 10px; left: 10px; right: 10px; z-index: 20;
-      display: flex; flex-direction: column; gap: 7px; pointer-events: none;
+    /* بث الكاميرا الخلفية */
+    #camera-feed {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
     }
-    .hud-row { display: flex; justify-content: center; align-items: center; gap: 7px; flex-wrap: wrap; }
-    .pill {
-      background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(255,255,255,0.16);
-      border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 700;
-      display: flex; align-items: center; gap: 7px;
-    }
-    .hp-bar { width: 78px; height: 7px; background: #1e293b; border-radius: 99px; overflow: hidden; }
-    .hp-fill { height: 100%; width: 100%; background: #22c55e; transition: width 0.2s, background 0.2s; }
-    .status-on { color: #4ade80; border-color: rgba(74,222,128,0.45); }
-    .status-off { color: #cbd5e1; }
 
-    .bottom-hud {
-      position: fixed; left: 10px; right: 10px; bottom: 12px; z-index: 30;
-      display: flex; flex-direction: column; gap: 10px;
+    /* طبقة عرض نقاط اليد (اختيارية) */
+    #hand-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      pointer-events: none;
     }
-    .combat-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
-    .mini-row { display: flex; gap: 8px; flex-wrap: wrap; }
-    .fire-col { display: flex; flex-direction: column; gap: 7px; align-items: flex-end; }
-    .btn {
-      border: 0; border-radius: 14px; padding: 11px 14px; color: #fff;
-      font-size: 13px; font-weight: 800; cursor: pointer; touch-action: manipulation;
-      background: rgba(30, 41, 59, 0.94); border: 1px solid rgba(255,255,255,0.18);
-    }
-    .btn:active { transform: scale(0.95); }
-    .btn-reload { background: #0f4c5c; border-color: rgba(34,211,238,0.4); }
-    .btn-scope { background: #4c1d95; border-color: rgba(192,132,252,0.4); }
-    .btn-head {
-      background: linear-gradient(145deg, #d97706, #92400e);
-      border: 2px solid rgba(251,191,36,0.7); font-size: 13px; padding: 9px 14px;
-    }
-    .btn-shoot {
-      width: 96px; height: 92px; border-radius: 22px;
-      background: linear-gradient(145deg, #b91c1c, #7f1d1d);
-      border: 2px solid rgba(248,113,113,0.7); font-size: 16px; font-weight: 900;
-    }
-    .util-row { display: flex; justify-content: center; flex-wrap: wrap; gap: 7px; }
-    .util-row .btn { padding: 8px 12px; font-size: 12px; border-radius: 12px; background: rgba(15, 23, 42, 0.92); }
 
-    .modal {
-      position: fixed; inset: 0; z-index: 60;
-      display: flex; align-items: center; justify-content: center; padding: 18px;
-      background: rgba(2, 6, 23, 0.9);
+    /* مؤشر اليد العائم */
+    #cursor {
+      position: fixed;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 3px solid rgba(255, 255, 255, 0.9);
+      background: rgba(255, 255, 255, 0.25);
+      box-shadow: 0 0 15px rgba(255, 255, 255, 0.6);
+      transform: translate(-50%, -50%);
+      z-index: 9999;
+      pointer-events: none;
+      transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease;
+      display: none;
     }
-    .hidden { display: none !important; }
-    .card {
-      width: min(380px, 94vw); background: #0f172a;
-      border: 1px solid rgba(56,189,248,0.4); border-radius: 22px;
-      padding: 20px; text-align: center;
+
+    #cursor.pinching {
+      transform: translate(-50%, -50%) scale(0.7);
+      background: rgba(0, 212, 255, 0.85);
+      border-color: #00d4ff;
+      box-shadow: 0 0 20px #00d4ff;
     }
-    .card h3 { margin: 0 0 8px; font-size: 18px; }
-    .card p { margin: 0 0 12px; font-size: 12px; color: #94a3b8; line-height: 1.6; }
-    .card input {
-      width: 100%; padding: 12px; border-radius: 12px;
-      border: 1px solid #334155; background: #020617; color: #fff;
-      font-size: 16px; text-align: center; font-weight: 800; letter-spacing: 2px;
-      margin-bottom: 10px;
+
+    /* النافذة العائمة بأسلوب Vision Pro */
+    #floating-window {
+      position: fixed;
+      top: 15%;
+      left: 50%;
+      transform: translateX(-50%) scale(1);
+      width: 90vw;
+      max-width: 540px;
+      background: rgba(25, 25, 30, 0.65);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 26px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+      z-index: 10;
+      color: #fff;
+      overflow: hidden;
+      transition: box-shadow 0.2s ease;
     }
-    .card .btn { width: 100%; margin-top: 6px; padding: 12px; }
-    .btn-green { background: #15803d; border-color: #22c55e; }
-    .btn-blue { background: #0369a1; border-color: #38bdf8; }
-    .msg { margin-top: 10px; font-size: 12px; color: #facc15; min-height: 18px; }
+
+    #floating-window.dragging {
+      box-shadow: 0 25px 60px rgba(0, 212, 255, 0.35);
+      border-color: rgba(0, 212, 255, 0.7);
+    }
+
+    /* الشريط العلوي (للسحب) */
+    .window-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: rgba(255, 255, 255, 0.08);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      cursor: grab;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 15px;
+    }
+
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ff0033;
+      box-shadow: 0 0 8px #ff0033;
+    }
+
+    .win-controls {
+      display: flex;
+      gap: 8px;
+    }
+
+    .ctrl-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.15);
+      color: #fff;
+      font-size: 15px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .ctrl-btn.hovered {
+      background: rgba(255, 255, 255, 0.35);
+      transform: scale(1.1);
+    }
+
+    /* شريط الفئات */
+    .categories {
+      display: flex;
+      gap: 8px;
+      padding: 10px 14px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .cat-pill {
+      padding: 6px 14px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.12);
+      font-size: 12px;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+
+    .cat-pill.active, .cat-pill.hovered {
+      background: #fff;
+      color: #000;
+      font-weight: 600;
+    }
+
+    /* شبكة الفيديوهات */
+    .video-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      padding: 0 14px 14px;
+    }
+
+    .video-card {
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+
+    .video-card.hovered {
+      transform: scale(1.03);
+      border-color: #00d4ff;
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    .thumb {
+      height: 85px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 14px;
+      text-align: center;
+      padding: 6px;
+    }
+
+    .t1 { background: linear-gradient(135deg, #facc15, #f59e0b); color: #111; }
+    .t2 { background: linear-gradient(135deg, #3b82f6, #1d4ed8); color: #fff; }
+    .t3 { background: linear-gradient(135deg, #10b981, #047857); color: #fff; }
+    .t4 { background: linear-gradient(135deg, #ec4899, #be185d); color: #fff; }
+
+    .video-title {
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    /* مشغل فيديو داخلي عند الضغط */
+    #player-view {
+      display: none;
+      padding: 14px;
+      text-align: center;
+    }
+
+    #player-screen {
+      width: 100%;
+      height: 180px;
+      border-radius: 16px;
+      background: rgba(0, 0, 0, 0.75);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    /* شريط الحالة السفلي */
+    #status-bar {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(10px);
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 30px;
+      font-size: 12px;
+      z-index: 20;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      white-space: nowrap;
+    }
+
+    /* شاشة البداية لطلب إذن الكاميرا */
+    #start-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 10, 15, 0.92);
+      z-index: 10000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      text-align: center;
+      padding: 20px;
+      gap: 16px;
+    }
+
+    #start-btn {
+      padding: 14px 32px;
+      border-radius: 30px;
+      border: none;
+      background: linear-gradient(135deg, #00d4ff, #0077ff);
+      color: #fff;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 10px 25px rgba(0, 119, 255, 0.5);
+    }
   </style>
 </head>
 <body>
-  <video id="cam" autoplay playsinline muted></video>
 
-  <div class="gun-wrap" id="gunWrap">
-    <div class="muzzle"></div>
-    <svg viewBox="0 0 360 190" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <linearGradient id="slideMetal" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#f1f5f9"/>
-          <stop offset="35%" stop-color="#cbd5e1"/>
-          <stop offset="70%" stop-color="#64748b"/>
-          <stop offset="100%" stop-color="#334155"/>
-        </linearGradient>
-        <linearGradient id="frameMetal" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#475569"/>
-          <stop offset="100%" stop-color="#0f172a"/>
-        </linearGradient>
-      </defs>
-      <path d="M22 44 L235 44 L245 58 L245 86 L34 86 L22 72 Z" fill="url(#slideMetal)" stroke="#0f172a" stroke-width="2.5"/>
-      <rect x="46" y="54" width="66" height="12" rx="3" fill="#1e293b"/>
-      <rect x="38" y="38" width="120" height="6" rx="2" fill="#94a3b8"/>
-      <g stroke="#1e293b" stroke-width="3">
-        <line x1="202" y1="48" x2="196" y2="82"/>
-        <line x1="212" y1="48" x2="206" y2="82"/>
-        <line x1="222" y1="48" x2="216" y2="82"/>
-        <line x1="232" y1="48" x2="226" y2="82"/>
-      </g>
-      <path d="M52 86 L248 86 L262 112 L245 120 L195 112 L152 108 L64 102 Z" fill="url(#frameMetal)" stroke="#020617" stroke-width="2"/>
-      <path d="M166 108 Q166 136 196 136 L212 136" fill="none" stroke="#1e293b" stroke-width="7" stroke-linecap="round"/>
-      <path d="M188 109 Q182 124 190 132" fill="none" stroke="#94a3b8" stroke-width="4" stroke-linecap="round"/>
-      <path d="M214 106 L278 106 L310 184 L244 184 Z" fill="#0f172a" stroke="#334155" stroke-width="2.5"/>
-      <path d="M228 118 L272 118 L296 174 L254 174 Z" fill="#1e293b"/>
-    </svg>
+  <!-- بث الكاميرا -->
+  <video id="camera-feed" playsinline autoplay muted></video>
+  <canvas id="hand-canvas"></canvas>
+
+  <!-- مؤشر اليد -->
+  <div id="cursor"></div>
+
+  <!-- شاشة البداية -->
+  <div id="start-overlay">
+    <h2>شاشة الواقع المعزز (AR)</h2>
+    <p style="font-size: 14px; color: #ccc; max-width: 320px;">
+      حرّك إصبع السبابة لتوجيه المؤشر، واقرص (الإبهام + السبابة) للضغط على الفيديوهات أو سحب النافذة من الأعلى.
+    </p>
+    <button id="start-btn">تشغيل الكاميرا وتتبع اليد</button>
   </div>
 
-  <div class="crosshair"></div>
-  <div class="scope-overlay">
-    <div class="scope-ring">
-      <div class="scope-h"></div>
-      <div class="scope-v"></div>
-      <div class="scope-dot"></div>
-    </div>
-  </div>
-  <div class="flash" id="flash"></div>
-  <div class="hs-banner" id="hsBanner">إصابة رأس! -50</div>
-
-  <div class="top-hud">
-    <div class="hud-row">
-      <div class="pill">
-        <span>الصحة</span>
-        <b id="hpText">100</b>
-        <div class="hp-bar"><div class="hp-fill" id="hpFill"></div></div>
+  <!-- النافذة العائمة -->
+  <div id="floating-window">
+    <div class="window-header" id="drag-handle">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>YouTube AR</span>
       </div>
-      <div class="pill">المخزن: <span id="ammoText">7 / 35</span></div>
-    </div>
-    <div class="hud-row">
-      <div class="pill">إصاباتك: <b id="hitsText">0</b></div>
-      <div class="pill status-off" id="connStatus">غير متصل</div>
-      <div class="pill" id="timerText">02:00</div>
-    </div>
-  </div>
-
-  <div class="bottom-hud">
-    <div class="combat-row">
-      <div class="mini-row">
-        <button class="btn btn-reload" id="reloadBtn" type="button">مخزن</button>
-        <button class="btn btn-scope" id="scopeBtn" type="button">منظار</button>
-      </div>
-      <div class="fire-col">
-        <button class="btn btn-head" id="headshotBtn" type="button">إصابة رأس -50</button>
-        <button class="btn btn-shoot" id="shootBtn" type="button">إطلاق</button>
+      <div class="win-controls">
+        <button class="ctrl-btn interactive" id="btn-zoom-out" title="تصغير">−</button>
+        <button class="ctrl-btn interactive" id="btn-zoom-in" title="تكبير">+</button>
+        <button class="ctrl-btn interactive" id="btn-reset" title="إعادة ضبط">↺</button>
       </div>
     </div>
-    <div class="util-row">
-      <button class="btn" id="connectBtn" type="button">ربط خصم</button>
-      <button class="btn" id="camBtn" type="button">الكاميرا</button>
-      <button class="btn" id="newRoundBtn" type="button">جولة جديدة</button>
-      <button class="btn" id="fsBtn" type="button">ملء الشاشة</button>
+
+    <div id="home-view">
+      <div class="categories">
+        <div class="cat-pill active interactive">الكل</div>
+        <div class="cat-pill interactive">ألعاب</div>
+        <div class="cat-pill interactive">تقنية</div>
+        <div class="cat-pill interactive">ذكاء اصطناعي</div>
+      </div>
+
+      <div class="video-grid">
+        <div class="video-card interactive" data-title="مراجعة نظارة Apple Vision Pro">
+          <div class="thumb t1">لا تنخدع<br>Vision Pro</div>
+          <div class="video-title">مراجعة نظارة Apple Vision Pro</div>
+        </div>
+        <div class="video-card interactive" data-title="تجربة Qaf MCP الجديد">
+          <div class="thumb t2">Qaf MCP<br>تجربة جديدة</div>
+          <div class="video-title">تجربة Qaf MCP الجديد</div>
+        </div>
+        <div class="video-card interactive" data-title="كيف تصمم تطبيق AR على الموبايل">
+          <div class="thumb t3">AR بالمتصفح<br>مجانا</div>
+          <div class="video-title">كيف تصمم تطبيق AR على الموبايل</div>
+        </div>
+        <div class="video-card interactive" data-title="أفضل ألعاب الواقع المختلط">
+          <div class="thumb t4">ألعاب VR<br>2026</div>
+          <div class="video-title">أفضل ألعاب الواقع المختلط</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="player-view">
+      <div id="player-screen">
+        <div style="font-size: 38px; margin-bottom: 8px;">▶</div>
+        <div id="playing-title" style="font-size: 14px; font-weight: bold;">جاري التشغيل...</div>
+      </div>
+      <button class="ctrl-btn interactive" id="btn-back" style="width: auto; padding: 0 20px; border-radius: 20px; margin: 0 auto;">
+        رجوع للرئيسية
+      </button>
     </div>
   </div>
 
-  <div class="modal hidden" id="linkModal">
-    <div class="card">
-      <h3>ربط الخصم (أونلاين)</h3>
-      <p>اكتب نفس كود الغرفة عندك وعند خصمك.<br>واحد يضغط <b>إنشاء غرفة</b> والثاني يضغط <b>انضمام</b>.</p>
-      <input id="roomCode" type="text" placeholder="مثال: p1" value="p1">
-      <button class="btn btn-green" id="hostBtn" type="button">إنشاء غرفة</button>
-      <button class="btn btn-blue" id="joinBtn" type="button">انضمام لغرفة الخصم</button>
-      <button class="btn" id="closeModalBtn" type="button">إغلاق</button>
-      <div class="msg" id="linkMsg"></div>
-    </div>
-  </div>
-
-  <div class="modal hidden" id="resetModal">
-    <div class="card">
-      <h3>طلب جولة جديدة</h3>
-      <p>خصمك يطلب بدء جولة جديدة. هل توافق؟</p>
-      <button class="btn btn-green" id="acceptResetBtn" type="button">موافق</button>
-      <button class="btn" id="declineResetBtn" type="button">رفض</button>
-    </div>
-  </div>
+  <div id="status-bar">اضغط "تشغيل" لبدء تتبع اليد</div>
 
   <script>
-    (function () {
-      let audioCtx = null;
-      function playSound(type) {
-        try {
-          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-          if (audioCtx.state === "suspended") audioCtx.resume();
-          const now = audioCtx.currentTime;
-          const osc = audioCtx.createOscillator();
-          const g = audioCtx.createGain();
-          if (type === "shot") {
-            osc.type = "triangle"; osc.frequency.setValueAtTime(190, now);
-            osc.frequency.exponentialRampToValueAtTime(42, now + 0.16);
-            g.gain.setValueAtTime(0.6, now); g.gain.exponentialRampToValueAtTime(0.01, now + 0.18);
-          } else if (type === "head") {
-            osc.type = "sine"; osc.frequency.setValueAtTime(1250, now);
-            osc.frequency.exponentialRampToValueAtTime(620, now + 0.22);
-            g.gain.setValueAtTime(0.45, now); g.gain.exponentialRampToValueAtTime(0.01, now + 0.24);
-          } else if (type === "reload") {
-            osc.type = "square"; osc.frequency.setValueAtTime(480, now);
-            g.gain.setValueAtTime(0.16, now); g.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
-          } else {
-            osc.type = "sawtooth"; osc.frequency.setValueAtTime(160, now);
-            osc.frequency.exponentialRampToValueAtTime(55, now + 0.2);
-            g.gain.setValueAtTime(0.35, now); g.gain.exponentialRampToValueAtTime(0.01, now + 0.22);
-          }
-          osc.connect(g); g.connect(audioCtx.destination);
-          osc.start(now); osc.stop(now + 0.25);
-        } catch {}
+    const videoEl = document.getElementById('camera-feed');
+    const canvasEl = document.getElementById('hand-canvas');
+    const ctx = canvasEl.getContext('2d');
+    const cursorEl = document.getElementById('cursor');
+    const statusEl = document.getElementById('status-bar');
+    const floatWin = document.getElementById('floating-window');
+    const dragHandle = document.getElementById('drag-handle');
+    const startOverlay = document.getElementById('start-overlay');
+    const startBtn = document.getElementById('start-btn');
+
+    const homeView = document.getElementById('home-view');
+    const playerView = document.getElementById('player-view');
+    const playingTitle = document.getElementById('playing-title');
+
+    let currentScale = 1;
+    let isPinching = false;
+    let wasPinching = false;
+    let isDraggingWindow = false;
+    let dragOffsetX = 0;
+    let dragOffsetY = 0;
+    let lastHovered = null;
+
+    // أزرار التكبير والتصغير وإعادة الضبط
+    function updateScale(delta) {
+      currentScale = Math.min(1.4, Math.max(0.6, currentScale + delta));
+      floatWin.style.transform = `translateX(-50%) scale(${currentScale})`;
+    }
+
+    document.getElementById('btn-zoom-in').addEventListener('click', () => updateScale(0.1));
+    document.getElementById('btn-zoom-out').addEventListener('click', () => updateScale(-0.1));
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      currentScale = 1;
+      floatWin.style.top = '15%';
+      floatWin.style.left = '50%';
+      floatWin.style.transform = 'translateX(-50%) scale(1)';
+    });
+
+    document.getElementById('btn-back').addEventListener('click', () => {
+      playerView.style.display = 'none';
+      homeView.style.display = 'block';
+    });
+
+    // تفاعل بطاقات الفيديو
+    document.querySelectorAll('.video-card').forEach(card => {
+      card.addEventListener('click', () => {
+        playingTitle.textContent = card.getAttribute('data-title');
+        homeView.style.display = 'none';
+        playerView.style.display = 'block';
+      });
+    });
+
+    // تفاعل الفئات
+    document.querySelectorAll('.cat-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('.cat-pill').forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+      });
+    });
+
+    // ضبط أبعاد الكانفاس
+    function resizeCanvas() {
+      canvasEl.width = window.innerWidth;
+      canvasEl.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // التحقق من العناصر تحت المؤشر
+    function handlePointer(x, y, pinching) {
+      cursorEl.style.display = 'block';
+      cursorEl.style.left = `${x}px`;
+      cursorEl.style.top = `${y}px`;
+      cursorEl.classList.toggle('pinching', pinching);
+
+      // إزالة التحديد السابق
+      if (lastHovered) {
+        lastHovered.classList.remove('hovered');
+        lastHovered = null;
       }
 
-      let peer = null, conn = null;
-      let hp = 100, mag = 7, reserve = 35, hits = 0;
-      let secondsLeft = 120, camStream = null;
-      let myResetRequested = false, scoped = false;
+      const target = document.elementFromPoint(x, y);
 
-      const gunWrap = document.getElementById("gunWrap");
-      const hpText = document.getElementById("hpText");
-      const hpFill = document.getElementById("hpFill");
-      const ammoText = document.getElementById("ammoText");
-      const hitsText = document.getElementById("hitsText");
-      const connStatus = document.getElementById("connStatus");
-      const timerText = document.getElementById("timerText");
-      const flash = document.getElementById("flash");
-      const hsBanner = document.getElementById("hsBanner");
-      const linkModal = document.getElementById("linkModal");
-      const linkMsg = document.getElementById("linkMsg");
-      const resetModal = document.getElementById("resetModal");
-
-      function updateUI() {
-        hpText.textContent = hp;
-        hpFill.style.width = hp + "%";
-        hpFill.style.background = hp > 50 ? "#22c55e" : hp > 25 ? "#f59e0b" : "#ef4444";
-        ammoText.textContent = mag + " / " + reserve;
-        hitsText.textContent = hits;
-        const m = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
-        const s = String(secondsLeft % 60).padStart(2, "0");
-        timerText.textContent = m + ":" + s;
+      // منطق سحب النافذة من الشريط العلوي
+      if (pinching && !wasPinching) {
+        if (target && (target === dragHandle || dragHandle.contains(target)) && !target.classList.contains('ctrl-btn')) {
+          const rect = floatWin.getBoundingClientRect();
+          isDraggingWindow = true;
+          dragOffsetX = x - (rect.left + rect.width / 2);
+          dragOffsetY = y - rect.top;
+          floatWin.classList.add('dragging');
+        } else if (target) {
+          const clickable = target.closest('.interactive');
+          if (clickable) clickable.click();
+        }
       }
 
-      setInterval(() => {
-        if (secondsLeft > 0) { secondsLeft--; updateUI(); }
-      }, 1000);
-
-      function setConnected(ok, text) {
-        connStatus.textContent = text || (ok ? "متصل" : "غير متصل");
-        connStatus.className = "pill " + (ok ? "status-on" : "status-off");
+      if (pinching && isDraggingWindow) {
+        floatWin.style.left = `${x - dragOffsetX}px`;
+        floatWin.style.top = `${y - dragOffsetY}px`;
       }
 
-      function showBanner(text) {
-        hsBanner.textContent = text;
-        hsBanner.style.opacity = "1";
-        setTimeout(() => { hsBanner.style.opacity = "0"; }, 700);
+      if (!pinching && isDraggingWindow) {
+        isDraggingWindow = false;
+        floatWin.classList.remove('dragging');
       }
 
-      function applyDamage(dmg, isHead) {
-        hp = Math.max(0, hp - dmg);
-        flash.style.opacity = "1";
-        setTimeout(() => { flash.style.opacity = "0"; }, 160);
-        playSound("hit");
-        if (isHead) showBanner("أُصبت في الرأس! -50");
-        updateUI();
-        if (hp <= 0) setConnected(Boolean(conn && conn.open), "انتهت صحتك!");
+      // تأثير التحويم (Hover)
+      if (target) {
+        const hoverable = target.closest('.interactive');
+        if (hoverable) {
+          hoverable.classList.add('hovered');
+          lastHovered = hoverable;
+        }
       }
 
-      function resetLocal() {
-        hp = 100; mag = 7; reserve = 35; hits = 0; secondsLeft = 120;
-        myResetRequested = false;
-        resetModal.classList.add("hidden");
-        updateUI();
-        if (conn && conn.open) setConnected(true, "بدأت جولة جديدة!");
-      }
+      wasPinching = pinching;
+    }
 
-      function bindConn(c) {
-        conn = c;
-        conn.on("open", () => {
-          setConnected(true, "متصل بالخصم");
-          linkMsg.textContent = "تم الاتصال بنجاح!";
-          setTimeout(() => linkModal.classList.add("hidden"), 450);
+    // تشغيل الكاميرا الخلفية و MediaPipe Hands
+    async function initAR() {
+      startOverlay.style.display = 'none';
+      statusEl.textContent = 'جاري تشغيل الكاميرا وتتبع اليد...';
+
+      const hands = new Hands({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+      });
+
+      hands.setOptions({
+        maxNumHands: 1,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.65,
+        minTrackingConfidence: 0.6
+      });
+
+      hands.onResults((results) => {
+        ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+
+        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+          const lm = results.multiHandLandmarks[0];
+          const indexTip = lm[8];  // طرف السبابة
+          const thumbTip = lm[4];  // طرف الإبهام
+
+          const x = indexTip.x * window.innerWidth;
+          const y = indexTip.y * window.innerHeight;
+
+          // حساب المسافة بين الإبهام والسبابة (للقرص / النقر)
+          const dx = indexTip.x - thumbTip.x;
+          const dy = indexTip.y - thumbTip.y;
+          const dist = Math.hypot(dx, dy);
+
+          isPinching = dist < 0.055;
+          statusEl.textContent = isPinching ? '🔵 ضغط / سحب فعّال' : '✋ اليد مكتشفة (اقرص للنقر)';
+
+          handlePointer(x, y, isPinching);
+        } else {
+          cursorEl.style.display = 'none';
+          statusEl.textContent = 'ضع يدك أمام الكاميرا للتحكم';
+          isDraggingWindow = false;
+          floatWin.classList.remove('dragging');
+          wasPinching = false;
+        }
+      });
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
         });
-        conn.on("data", (data) => {
-          if (!data) return;
-          if (data.type === "HIT") applyDamage(data.dmg || 20, Boolean(data.head));
-          if (data.type === "RESET_REQ") {
-            if (myResetRequested) { conn.send({ type: "RESET_GO" }); resetLocal(); }
-            else resetModal.classList.remove("hidden");
-          }
-          if (data.type === "RESET_GO") resetLocal();
-          if (data.type === "RESET_NO") {
-            myResetRequested = false;
-            setConnected(true, "الخصم رفض الجولة الجديدة");
-          }
+        videoEl.srcObject = stream;
+
+        const camera = new Camera(videoEl, {
+          onFrame: async () => {
+            await hands.send({ image: videoEl });
+          },
+          width: 640,
+          height: 480
         });
-        conn.on("close", () => setConnected(false, "انقطع الاتصال"));
-        conn.on("error", () => setConnected(false, "خطأ اتصال"));
+        camera.start();
+      } catch (err) {
+        statusEl.textContent = 'تعذر فتح الكاميرا (تأكد من استخدام HTTPS أو منح الإذن)';
       }
+    }
 
-      document.getElementById("connectBtn").onclick = () => {
-        linkMsg.textContent = "";
-        linkModal.classList.remove("hidden");
-      };
-      document.getElementById("closeModalBtn").onclick = () => linkModal.classList.add("hidden");
-
-      document.getElementById("hostBtn").onclick = () => {
-        if (typeof Peer === "undefined") return (linkMsg.textContent = "مكتبة PeerJS لم تتحمل.");
-        const code = document.getElementById("roomCode").value.trim();
-        if (!code) return (linkMsg.textContent = "اكتب كود الغرفة أولاً.");
-        if (peer) peer.destroy();
-        linkMsg.textContent = "جاري إنشاء الغرفة...";
-        peer = new Peer("arcombat-" + code);
-        peer.on("open", () => (linkMsg.textContent = "الغرفة جاهزة (" + code + ")."));
-        peer.on("connection", bindConn);
-        peer.on("error", (err) => (linkMsg.textContent = "خطأ: " + (err.type || err.message)));
-      };
-
-      document.getElementById("joinBtn").onclick = () => {
-        if (typeof Peer === "undefined") return (linkMsg.textContent = "مكتبة PeerJS لم تتحمل.");
-        const code = document.getElementById("roomCode").value.trim();
-        if (!code) return (linkMsg.textContent = "اكتب كود الغرفة أولاً.");
-        if (peer) peer.destroy();
-        linkMsg.textContent = "جاري الاتصال...";
-        peer = new Peer();
-        peer.on("open", () => bindConn(peer.connect("arcombat-" + code)));
-        peer.on("error", (err) => (linkMsg.textContent = "خطأ: " + (err.type || err.message)));
-      };
-
-      function fire(isHead) {
-        if (mag <= 0) return;
-        mag--;
-        hits++;
-        gunWrap.classList.remove("kick");
-        void gunWrap.offsetWidth;
-        gunWrap.classList.add("kick");
-        setTimeout(() => gunWrap.classList.remove("kick"), 95);
-        playSound(isHead ? "head" : "shot");
-        if (isHead) showBanner("إصابة رأس! -50");
-        if (conn && conn.open) conn.send({ type: "HIT", dmg: isHead ? 50 : 20, head: isHead });
-        updateUI();
-      }
-
-      document.getElementById("shootBtn").onclick = () => fire(false);
-      document.getElementById("headshotBtn").onclick = () => fire(true);
-
-      document.getElementById("reloadBtn").onclick = () => {
-        if (mag >= 7 || reserve <= 0) return;
-        const take = Math.min(7 - mag, reserve);
-        mag += take; reserve -= take;
-        playSound("reload");
-        updateUI();
-      };
-
-      document.getElementById("scopeBtn").onclick = () => {
-        scoped = !scoped;
-        document.body.classList.toggle("scope", scoped);
-      };
-
-      document.getElementById("newRoundBtn").onclick = () => {
-        if (!conn || !conn.open) return resetLocal();
-        myResetRequested = true;
-        conn.send({ type: "RESET_REQ" });
-        setConnected(true, "بانتظار موافقة الخصم...");
-      };
-      document.getElementById("acceptResetBtn").onclick = () => {
-        if (conn && conn.open) conn.send({ type: "RESET_GO" });
-        resetLocal();
-      };
-      document.getElementById("declineResetBtn").onclick = () => {
-        resetModal.classList.add("hidden");
-        if (conn && conn.open) conn.send({ type: "RESET_NO" });
-      };
-
-      document.getElementById("camBtn").onclick = async () => {
-        const video = document.getElementById("cam");
-        if (camStream) {
-          camStream.getTracks().forEach((t) => t.stop());
-          camStream = null; video.srcObject = null; return;
-        }
-        try {
-          camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
-          video.srcObject = camStream;
-        } catch {
-          alert("تعذّر تشغيل الكاميرا — تأكد من الصلاحية.");
-        }
-      };
-
-      document.getElementById("fsBtn").onclick = async () => {
-        const el = document.documentElement;
-        try {
-          if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-            if (el.requestFullscreen) await el.requestFullscreen();
-            else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-          } else {
-            if (document.exitFullscreen) await document.exitFullscreen();
-            else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-          }
-        } catch {
-          alert("المتصفح الحالي لا يدعم ملء الشاشة من داخل الصفحة.");
-        }
-      };
-
-      updateUI();
-    })();
+    startBtn.addEventListener('click', initAR);
   </script>
 </body>
 </html>
