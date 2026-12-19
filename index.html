@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AR Combat</title>
+  <title>AR Combat — Desert Eagle 3D</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
   <style>
     * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -16,39 +17,70 @@
       position: fixed; inset: 0; width: 100%; height: 100%;
       object-fit: cover; z-index: 1; background: #000;
     }
+    #gunCanvas {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      z-index: 5; pointer-events: none;
+    }
+
+    /* منظار واقعي + مؤشر عادي */
     .crosshair {
       position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
-      width: 34px; height: 34px; border: 2px solid rgba(34, 197, 94, 0.9);
-      border-radius: 50%; z-index: 8; pointer-events: none; transition: 0.15s;
+      width: 30px; height: 30px; border: 2px solid rgba(34,197,94,0.85);
+      border-radius: 50%; z-index: 9; pointer-events: none; transition: 0.12s;
     }
     .crosshair::after {
       content: ""; position: absolute; left: 50%; top: 50%;
-      transform: translate(-50%, -50%); width: 6px; height: 6px;
+      transform: translate(-50%, -50%); width: 5px; height: 5px;
       background: #ef4444; border-radius: 50%;
     }
-    body.scope .crosshair {
-      width: 140px; height: 140px; border: 3px solid #22c55e;
-      box-shadow: 0 0 0 9999px rgba(0,0,0,0.55);
+    .scope-overlay {
+      position: fixed; inset: 0; z-index: 10; pointer-events: none;
+      opacity: 0; transition: opacity 0.18s;
+      background: radial-gradient(circle at 50% 50%, transparent 0%, transparent 28%, rgba(0,0,0,0.92) 30%, #000 100%);
     }
+    .scope-ring {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: min(74vmin, 340px); height: min(74vmin, 340px);
+      border: 4px solid #1e293b; border-radius: 50%;
+      box-shadow: inset 0 0 30px rgba(0,0,0,0.9), 0 0 0 2px rgba(148,163,184,0.3);
+    }
+    .scope-h, .scope-v {
+      position: absolute; background: rgba(255,255,255,0.82);
+    }
+    .scope-h { left: 0; right: 0; top: 50%; height: 1.5px; transform: translateY(-50%); }
+    .scope-v { top: 0; bottom: 0; left: 50%; width: 1.5px; transform: translateX(-50%); }
+    .scope-dot {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: 6px; height: 6px; border-radius: 50%; background: #ef4444;
+      box-shadow: 0 0 8px #ef4444;
+    }
+    body.scope .scope-overlay { opacity: 1; }
+    body.scope .crosshair { opacity: 0; }
+
     .flash {
-      position: fixed; inset: 0; background: rgba(239,68,68,0.45);
-      z-index: 12; pointer-events: none; opacity: 0; transition: opacity 0.15s;
+      position: fixed; inset: 0; background: rgba(239,68,68,0.48);
+      z-index: 12; pointer-events: none; opacity: 0; transition: opacity 0.14s;
+    }
+    .hs-banner {
+      position: fixed; top: 22%; left: 50%; transform: translateX(-50%);
+      z-index: 15; pointer-events: none; font-size: 20px; font-weight: 900;
+      color: #facc15; text-shadow: 0 2px 14px rgba(0,0,0,0.95);
+      opacity: 0; transition: opacity 0.2s;
     }
 
     /* الشريط العلوي */
     .top-hud {
       position: fixed; top: 10px; left: 10px; right: 10px; z-index: 20;
-      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+      display: flex; flex-direction: column; gap: 7px; pointer-events: none;
     }
     .hud-row {
-      display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap;
+      display: flex; justify-content: center; align-items: center; gap: 7px; flex-wrap: wrap;
     }
     .pill {
       background: rgba(15, 23, 42, 0.86); border: 1px solid rgba(255,255,255,0.16);
       border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 700;
-      display: flex; align-items: center; gap: 8px; backdrop-filter: blur(6px);
+      display: flex; align-items: center; gap: 7px; backdrop-filter: blur(6px);
     }
-    .hp-wrap { display: flex; align-items: center; gap: 6px; }
     .hp-bar {
       width: 78px; height: 7px; background: #1e293b; border-radius: 99px; overflow: hidden;
     }
@@ -58,7 +90,7 @@
     .status-on { color: #4ade80; border-color: rgba(74,222,128,0.45); }
     .status-off { color: #cbd5e1; }
 
-    /* أزرار اللعب السفلية */
+    /* أزرار اللعب */
     .bottom-hud {
       position: fixed; left: 10px; right: 10px; bottom: 12px; z-index: 20;
       display: flex; flex-direction: column; gap: 10px;
@@ -66,23 +98,24 @@
     .combat-row {
       display: flex; justify-content: space-between; align-items: flex-end; gap: 10px;
     }
-    .side-btns {
-      display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
-    }
-    .mini-row { display: flex; gap: 8px; }
+    .mini-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .fire-col { display: flex; flex-direction: column; gap: 7px; align-items: flex-end; }
     .btn {
-      border: 0; border-radius: 14px; padding: 11px 15px; color: #fff;
+      border: 0; border-radius: 14px; padding: 11px 14px; color: #fff;
       font-size: 13px; font-weight: 800; cursor: pointer;
-      background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(255,255,255,0.16);
     }
     .btn:active { transform: scale(0.95); }
     .btn-reload { background: #0f4c5c; border-color: rgba(34,211,238,0.4); }
     .btn-scope { background: #4c1d95; border-color: rgba(192,132,252,0.4); }
-    .btn-hit { background: #9a3412; border-color: rgba(251,146,60,0.45); }
+    .btn-head {
+      background: linear-gradient(145deg, #d97706, #92400e);
+      border: 2px solid rgba(251,191,36,0.7); font-size: 13px; padding: 9px 14px;
+    }
     .btn-shoot {
-      width: 96px; height: 96px; border-radius: 22px;
+      width: 96px; height: 92px; border-radius: 22px;
       background: linear-gradient(145deg, #b91c1c, #7f1d1d);
-      border: 2px solid rgba(248,113,113,0.65); font-size: 17px; font-weight: 900;
+      border: 2px solid rgba(248,113,113,0.7); font-size: 16px; font-weight: 900;
       box-shadow: 0 8px 25px rgba(185,28,28,0.45);
     }
     .util-row {
@@ -93,7 +126,7 @@
       background: rgba(15, 23, 42, 0.88);
     }
 
-    /* نافذة ربط الخصم (بدل prompt) */
+    /* نوافذ الربط والموافقة */
     .modal {
       position: fixed; inset: 0; z-index: 40;
       display: flex; align-items: center; justify-content: center; padding: 18px;
@@ -121,20 +154,29 @@
 </head>
 <body>
   <video id="cam" autoplay playsinline muted></video>
+  <canvas id="gunCanvas"></canvas>
+
   <div class="crosshair"></div>
+  <div class="scope-overlay">
+    <div class="scope-ring">
+      <div class="scope-h"></div>
+      <div class="scope-v"></div>
+      <div class="scope-dot"></div>
+    </div>
+  </div>
+
   <div class="flash" id="flash"></div>
+  <div class="hs-banner" id="hsBanner">إصابة رأس! -50</div>
 
   <!-- الشريط العلوي -->
   <div class="top-hud">
     <div class="hud-row">
       <div class="pill">
         <span>الصحة</span>
-        <div class="hp-wrap">
-          <b id="hpText">100</b>
-          <div class="hp-bar"><div class="hp-fill" id="hpFill"></div></div>
-        </div>
+        <b id="hpText">100</b>
+        <div class="hp-bar"><div class="hp-fill" id="hpFill"></div></div>
       </div>
-      <div class="pill">المخزن: <span id="ammoText">30 / 90</span></div>
+      <div class="pill">المخزن: <span id="ammoText">7 / 35</span></div>
     </div>
     <div class="hud-row">
       <div class="pill">إصاباتك: <b id="hitsText">0</b></div>
@@ -143,17 +185,17 @@
     </div>
   </div>
 
-  <!-- أزرار اللعب السفلية -->
+  <!-- أزرار اللعب -->
   <div class="bottom-hud">
     <div class="combat-row">
-      <div class="side-btns">
-        <div class="mini-row">
-          <button class="btn btn-reload" id="reloadBtn" type="button">مخزن</button>
-          <button class="btn btn-scope" id="scopeBtn" type="button">منظار</button>
-        </div>
-        <button class="btn btn-hit" id="hitSelfBtn" type="button">تلقيت إصابة -20</button>
+      <div class="mini-row">
+        <button class="btn btn-reload" id="reloadBtn" type="button">مخزن</button>
+        <button class="btn btn-scope" id="scopeBtn" type="button">منظار</button>
       </div>
-      <button class="btn btn-shoot" id="shootBtn" type="button">إطلاق</button>
+      <div class="fire-col">
+        <button class="btn btn-head" id="headshotBtn" type="button">إصابة رأس -50</button>
+        <button class="btn btn-shoot" id="shootBtn" type="button">إطلاق</button>
+      </div>
     </div>
 
     <div class="util-row">
@@ -177,10 +219,196 @@
     </div>
   </div>
 
+  <!-- نافذة موافقة الجولة الجديدة -->
+  <div class="modal hidden" id="resetModal">
+    <div class="card">
+      <h3>طلب جولة جديدة</h3>
+      <p>خصمك يطلب بدء جولة جديدة. هل توافق؟</p>
+      <button class="btn btn-green" id="acceptResetBtn" type="button">موافق</button>
+      <button class="btn" id="declineResetBtn" type="button">رفض</button>
+    </div>
+  </div>
+
   <script>
+    // ====== 1. محرك الصوت (Web Audio API) ======
+    let audioCtx = null;
+    function getAudio() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playDeagleShot(isHead) {
+      const ctx = getAudio();
+      const now = ctx.currentTime;
+
+      // ضوضاء انفجار الطلقة
+      const bufferSize = ctx.sampleRate * 0.28;
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.055));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(isHead ? 2800 : 1800, now);
+      filter.frequency.exponentialRampToValueAtTime(160, now + 0.26);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.85, now);
+      nGain.gain.exponentialRampToValueAtTime(0.01, now + 0.28);
+      noise.connect(filter); filter.connect(nGain); nGain.connect(ctx.destination);
+      noise.start(now);
+
+      // ضربة Bass ثقيلة لنسر الصحراء
+      const osc = ctx.createOscillator();
+      const oGain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.16);
+      oGain.gain.setValueAtTime(0.9, now);
+      oGain.gain.exponentialRampToValueAtTime(0.01, now + 0.18);
+      osc.connect(oGain); oGain.connect(ctx.destination);
+      osc.start(now); osc.stop(now + 0.19);
+
+      if (isHead) {
+        // رنين معدني خاص لإصابة الرأس
+        const ding = ctx.createOscillator();
+        const dGain = ctx.createGain();
+        ding.type = "sine";
+        ding.frequency.setValueAtTime(1480, now + 0.03);
+        ding.frequency.exponentialRampToValueAtTime(980, now + 0.25);
+        dGain.gain.setValueAtTime(0.45, now + 0.03);
+        dGain.gain.exponentialRampToValueAtTime(0.01, now + 0.26);
+        ding.connect(dGain); dGain.connect(ctx.destination);
+        ding.start(now + 0.03); ding.stop(now + 0.27);
+      }
+    }
+
+    function playReloadSound() {
+      const ctx = getAudio();
+      const now = ctx.currentTime;
+      [0, 0.18, 0.34].forEach((delay, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "square";
+        osc.frequency.setValueAtTime(idx === 2 ? 620 : 320, now + delay);
+        g.gain.setValueAtTime(0.18, now + delay);
+        g.gain.exponentialRampToValueAtTime(0.01, now + delay + 0.06);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(now + delay); osc.stop(now + delay + 0.07);
+      });
+    }
+
+    function playHitTaken(isHead) {
+      const ctx = getAudio();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(isHead ? 420 : 160, now);
+      osc.frequency.exponentialRampToValueAtTime(55, now + 0.22);
+      g.gain.setValueAtTime(0.45, now);
+      g.gain.exponentialRampToValueAtTime(0.01, now + 0.24);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(now); osc.stop(now + 0.25);
+    }
+
+    // ====== 2. سلاح نسر الصحراء 3D (Three.js) ======
+    let gunGroup = null, muzzleFlash = null, recoil = 0, scoped = false;
+    function init3DGun() {
+      if (typeof THREE === "undefined") return;
+      try {
+        const canvas = document.getElementById("gunCanvas");
+        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 0, 2.2);
+
+        const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+        keyLight.position.set(2, 4, 3);
+        scene.add(keyLight);
+        const rimLight = new THREE.DirectionalLight(0x93c5fd, 1.1);
+        rimLight.position.set(-2, 1, -2);
+        scene.add(rimLight);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+
+        const chrome = new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.92, roughness: 0.22 });
+        const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.75, roughness: 0.45 });
+        const gripMat = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.15, roughness: 0.9 });
+
+        gunGroup = new THREE.Group();
+        // السلايد العلوي (الشكل المثلث العريض لنسر الصحراء)
+        const slide = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 1.45), chrome);
+        slide.position.set(0, 0.12, -0.15);
+        gunGroup.add(slide);
+
+        // السبطانة الأمامية
+        const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.55), darkMetal);
+        barrel.position.set(0, 0.1, -0.82);
+        gunGroup.add(barrel);
+
+        // الإطار السفلي
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 1.05), darkMetal);
+        frame.position.set(0, -0.05, -0.05);
+        gunGroup.add(frame);
+
+        // المقبض المائل
+        const grip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.34), gripMat);
+        grip.position.set(0, -0.34, 0.32);
+        grip.rotation.x = 0.28;
+        gunGroup.add(grip);
+
+        // فوهة + وميض الإطلاق
+        muzzleFlash = new THREE.Mesh(
+          new THREE.ConeGeometry(0.24, 0.55, 8),
+          new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0 })
+        );
+        muzzleFlash.rotation.x = -Math.PI / 2;
+        muzzleFlash.position.set(0, 0.12, -1.25);
+        gunGroup.add(muzzleFlash);
+
+        gunGroup.position.set(0.42, -0.58, 0.6);
+        gunGroup.rotation.set(0.02, -0.12, 0);
+        scene.add(gunGroup);
+
+        window.addEventListener("resize", () => {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        function animate(t) {
+          requestAnimationFrame(animate);
+          recoil = Math.max(0, recoil - 0.08);
+          const bobX = Math.sin(t * 0.002) * 0.012;
+          const bobY = Math.cos(t * 0.004) * 0.01;
+          if (scoped) {
+            gunGroup.visible = false;
+          } else {
+            gunGroup.visible = true;
+            gunGroup.position.set(0.42 + bobX, -0.58 + bobY + recoil * 0.08, 0.6 + recoil * 0.22);
+            gunGroup.rotation.x = 0.02 + recoil * 0.38;
+          }
+          muzzleFlash.material.opacity = recoil > 0.6 ? 0.92 : 0;
+          renderer.render(scene, camera);
+        }
+        requestAnimationFrame(animate);
+      } catch {}
+    }
+    init3DGun();
+
+    // ====== 3. منطق اللعب + ربط PeerJS ======
     let peer = null, conn = null;
-    let hp = 100, mag = 30, reserve = 90, hits = 0;
+    let hp = 100, mag = 7, reserve = 35, hits = 0;
     let secondsLeft = 120, timerId = null, camStream = null;
+    let myResetRequested = false, enemyResetRequested = false;
 
     const hpText = document.getElementById("hpText");
     const hpFill = document.getElementById("hpFill");
@@ -189,8 +417,10 @@
     const connStatus = document.getElementById("connStatus");
     const timerText = document.getElementById("timerText");
     const flash = document.getElementById("flash");
+    const hsBanner = document.getElementById("hsBanner");
     const linkModal = document.getElementById("linkModal");
     const linkMsg = document.getElementById("linkMsg");
+    const resetModal = document.getElementById("resetModal");
 
     function updateUI() {
       hpText.textContent = hp;
@@ -216,16 +446,29 @@
       connStatus.className = "pill " + (ok ? "status-on" : "status-off");
     }
 
-    function hurtFlash() {
-      flash.style.opacity = "1";
-      setTimeout(() => flash.style.opacity = "0", 140);
+    function showBanner(text) {
+      hsBanner.textContent = text;
+      hsBanner.style.opacity = "1";
+      setTimeout(() => hsBanner.style.opacity = "0", 700);
     }
 
-    function applyDamage(dmg) {
+    function applyDamage(dmg, isHead) {
       hp = Math.max(0, hp - dmg);
-      hurtFlash();
+      flash.style.opacity = "1";
+      setTimeout(() => flash.style.opacity = "0", 160);
+      playHitTaken(isHead);
+      if (isHead) showBanner("أُصبت في الرأس! -50");
       updateUI();
       if (hp <= 0) setConnected(Boolean(conn && conn.open), "انتهت صحتك!");
+    }
+
+    function resetLocal() {
+      hp = 100; mag = 7; reserve = 35; hits = 0; secondsLeft = 120;
+      myResetRequested = false; enemyResetRequested = false;
+      resetModal.classList.add("hidden");
+      startTimer();
+      updateUI();
+      if (conn && conn.open) setConnected(true, "بدأت جولة جديدة!");
     }
 
     function bindConn(c) {
@@ -237,113 +480,21 @@
       });
       conn.on("data", (data) => {
         if (!data) return;
-        if (data.type === "HIT") applyDamage(data.dmg || 20);
-        if (data.type === "RESET") resetLocal();
+        if (data.type === "HIT") applyDamage(data.dmg || 20, Boolean(data.head));
+        if (data.type === "RESET_REQ") {
+          enemyResetRequested = true;
+          if (myResetRequested) {
+            conn.send({ type: "RESET_GO" });
+            resetLocal();
+          } else {
+            resetModal.classList.remove("hidden");
+          }
+        }
+        if (data.type === "RESET_GO") resetLocal();
+        if (data.type === "RESET_NO") {
+          myResetRequested = false;
+          setConnected(true, "الخصم رفض الجولة الجديدة");
+        }
       });
       conn.on("close", () => setConnected(false, "انقطع الاتصال"));
-      conn.on("error", () => setConnected(false, "خطأ اتصال"));
-    }
-
-    function resetLocal() {
-      hp = 100; mag = 30; reserve = 90; hits = 0; secondsLeft = 120;
-      startTimer();
-      updateUI();
-      if (conn && conn.open) setConnected(true, "متصل بالخصم");
-    }
-
-    // أزرار نافذة الربط
-    document.getElementById("connectBtn").addEventListener("click", () => {
-      linkMsg.textContent = "";
-      linkModal.classList.remove("hidden");
-    });
-    document.getElementById("closeModalBtn").addEventListener("click", () => {
-      linkModal.classList.add("hidden");
-    });
-
-    document.getElementById("hostBtn").addEventListener("click", () => {
-      const code = document.getElementById("roomCode").value.trim();
-      if (!code) return linkMsg.textContent = "اكتب كود الغرفة أولاً.";
-      const id = "arcombat-" + code;
-      if (peer) peer.destroy();
-      linkMsg.textContent = "جاري إنشاء الغرفة...";
-      peer = new Peer(id);
-      peer.on("open", () => {
-        linkMsg.textContent = `الغرفة جاهزة (${code}). خلّي خصمك يضغط انضمام.`;
-      });
-      peer.on("connection", bindConn);
-      peer.on("error", (err) => {
-        linkMsg.textContent = "خطأ: " + (err.type || err.message);
-      });
-    });
-
-    document.getElementById("joinBtn").addEventListener("click", () => {
-      const code = document.getElementById("roomCode").value.trim();
-      if (!code) return linkMsg.textContent = "اكتب كود الغرفة أولاً.";
-      const id = "arcombat-" + code;
-      if (peer) peer.destroy();
-      linkMsg.textContent = "جاري الاتصال بالخصم...";
-      peer = new Peer();
-      peer.on("open", () => bindConn(peer.connect(id)));
-      peer.on("error", (err) => {
-        linkMsg.textContent = "خطأ انضمام: " + (err.type || err.message);
-      });
-    });
-
-    // أزرار اللعب
-    document.getElementById("shootBtn").addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      if (mag <= 0) return;
-      mag--;
-      hits++;
-      if (conn && conn.open) conn.send({ type: "HIT", dmg: 20 });
-      updateUI();
-    });
-
-    document.getElementById("reloadBtn").addEventListener("click", () => {
-      const need = 30 - mag;
-      const take = Math.min(need, reserve);
-      mag += take; reserve -= take;
-      updateUI();
-    });
-
-    document.getElementById("scopeBtn").addEventListener("click", () => {
-      document.body.classList.toggle("scope");
-    });
-
-    document.getElementById("hitSelfBtn").addEventListener("click", () => {
-      applyDamage(20);
-    });
-
-    document.getElementById("newRoundBtn").addEventListener("click", () => {
-      resetLocal();
-      if (conn && conn.open) conn.send({ type: "RESET" });
-    });
-
-    document.getElementById("camBtn").addEventListener("click", async () => {
-      const video = document.getElementById("cam");
-      if (camStream) {
-        camStream.getTracks().forEach(t => t.stop());
-        camStream = null; video.srcObject = null; return;
-      }
-      try {
-        camStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "environment" }, audio: false
-        });
-        video.srcObject = camStream;
-      } catch {
-        alert("تعذّر تشغيل الكاميرا — تأكد من السماح بالصلاحية.");
-      }
-    });
-
-    document.getElementById("fsBtn").addEventListener("click", async () => {
-      try {
-        if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
-        else await document.exitFullscreen();
-      } catch {}
-    });
-
-    updateUI();
-    startTimer();
-  </script>
-</body>
-</html>
+      conn.on("error", () => se
