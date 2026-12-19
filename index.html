@@ -3,178 +3,199 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Vision AR</title>
+  <title>Vision AR Studio</title>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0d12; font-family: system-ui, -apple-system, sans-serif; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #07090e; font-family: system-ui, -apple-system, sans-serif; color: #fff; }
 
     #cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
-    #pts { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
+    #overlayCanvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
 
     #cursor {
-      position: fixed; width: 34px; height: 34px; border-radius: 50%;
-      border: 2.5px solid #fff; background: rgba(255,255,255,0.22);
-      box-shadow: 0 0 0 6px rgba(255,255,255,0.12), 0 8px 24px rgba(0,0,0,0.45);
+      position: fixed; width: 32px; height: 32px; border-radius: 50%;
+      border: 2.5px solid #00e5ff; background: rgba(0,229,255,0.2);
       transform: translate(-50%, -50%); z-index: 999; pointer-events: none; display: none;
+      box-shadow: 0 0 18px rgba(0,229,255,0.65);
     }
-    #cursor.pinch { background: rgba(255,255,255,0.92); transform: translate(-50%, -50%) scale(0.72); }
+    #cursor.pinch { background: #00e5ff; transform: translate(-50%, -50%) scale(0.72); }
 
-    /* نافذة زجاجية قريبة من أسلوب Vision Pro */
     #panel {
-      position: fixed; left: 50%; top: 14%;
-      width: min(94vw, 680px);
-      transform: translate3d(-50%, 0, 0) scale(1);
-      transform-origin: center top;
-      z-index: 10;
-      border-radius: 28px;
-      background: rgba(245, 247, 252, 0.78);
-      backdrop-filter: blur(26px) saturate(160%);
-      -webkit-backdrop-filter: blur(26px) saturate(160%);
-      border: 1px solid rgba(255,255,255,0.65);
-      box-shadow: 0 24px 70px rgba(0,0,0,0.45);
-      color: #111318;
+      position: fixed; left: 0; top: 0;
+      width: min(94vw, 680px); max-height: 78vh;
+      display: flex; flex-direction: column;
+      z-index: 10; border-radius: 26px;
+      background: rgba(18, 22, 32, 0.82);
+      backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255,255,255,0.24);
+      box-shadow: 0 24px 65px rgba(0,0,0,0.55);
       overflow: hidden;
     }
 
-    .top-bar {
-      display: flex; align-items: center; gap: 10px;
-      padding: 12px 16px;
-      background: rgba(255,255,255,0.45);
-      border-bottom: 1px solid rgba(0,0,0,0.08);
+    .topbar {
+      display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+      background: rgba(255,255,255,0.08); border-bottom: 1px solid rgba(255,255,255,0.12);
       touch-action: none;
     }
-    .yt-badge {
-      display: inline-flex; align-items: center; gap: 6px;
-      font-weight: 800; font-size: 14px; color: #111;
-      padding: 6px 10px; border-radius: 999px; background: rgba(255,255,255,0.7);
+    .app-tabs { display: flex; gap: 6px; flex: 1; overflow-x: auto; }
+    .tab {
+      padding: 6px 11px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(255,255,255,0.08); color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap;
     }
-    .yt-dot { width: 10px; height: 10px; border-radius: 50%; background: #ff0033; }
-    .search-fake {
-      flex: 1; height: 34px; border-radius: 999px;
-      background: rgba(255,255,255,0.75); border: 1px solid rgba(0,0,0,0.08);
-      display: flex; align-items: center; padding: 0 14px; font-size: 13px; color: #444;
+    .tab.active { background: #fff; color: #090c12; }
+    .btn {
+      height: 32px; min-width: 32px; padding: 0 9px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.14);
+      color: #fff; font-weight: 700; font-size: 13px;
     }
-    .icon-btn {
-      width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.1);
-      background: rgba(255,255,255,0.75); color: #111; font-weight: 700; font-size: 15px;
-    }
-    .hover-hit { outline: 3px solid #007aff !important; }
+    .hit-mark { outline: 3px solid #00e5ff !important; }
 
-    .chips {
-      display: flex; gap: 8px; padding: 10px 16px; overflow-x: auto; scrollbar-width: none;
-    }
-    .chip {
-      padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
-      background: rgba(0,0,0,0.08); color: #111; white-space: nowrap;
-    }
-    .chip.active { background: #111; color: #fff; }
+    .body { padding: 12px; overflow-y: auto; flex: 1; }
 
-    .cards {
-      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px; padding: 4px 16px 16px;
+    /* يوتيوب */
+    .search-row { display: flex; gap: 8px; margin-bottom: 10px; }
+    .search-input {
+      flex: 1; height: 38px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(0,0,0,0.35); color: #fff; padding: 0 12px; font-size: 13px;
     }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .card {
-      border-radius: 18px; overflow: hidden;
-      background: rgba(255,255,255,0.72);
-      border: 1px solid rgba(255,255,255,0.8);
-      box-shadow: 0 8px 20px rgba(0,0,0,0.08);
+      border-radius: 16px; overflow: hidden; background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.14);
     }
     .thumb {
-      height: 112px; display: flex; align-items: center; justify-content: center;
-      text-align: center; padding: 10px; font-weight: 900; font-size: 16px; line-height: 1.2;
+      height: 92px; display: flex; align-items: center; justify-content: center;
+      font-weight: 900; font-size: 14px; text-align: center; padding: 8px;
     }
-    .th-y { background: linear-gradient(135deg, #ffe047, #f5b301); color: #111; }
-    .th-b { background: linear-gradient(135deg, #4da3ff, #1b5cff); color: #fff; }
-    .th-d { background: linear-gradient(135deg, #2b303a, #111318); color: #fff; }
-    .th-r { background: linear-gradient(135deg, #ff5f6d, #d90429); color: #fff; }
-    .meta { padding: 10px 12px; font-size: 13px; font-weight: 700; color: #111; }
+    .c1 { background: linear-gradient(135deg, #ffd426, #ff8800); color: #111; }
+    .c2 { background: linear-gradient(135deg, #00d2ff, #005bea); }
+    .c3 { background: linear-gradient(135deg, #00e676, #00796b); color: #111; }
+    .c4 { background: linear-gradient(135deg, #ff4081, #7b1fa2); }
+    .card-t { padding: 8px 10px; font-size: 12px; font-weight: 700; }
 
-    #player { display: none; padding: 16px; }
-    .screen {
-      height: 210px; border-radius: 18px; background: #0c0e14; color: #fff;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 8px; margin-bottom: 12px;
+    .player-box { display: none; }
+    .frame-wrap { position: relative; width: 100%; aspect-ratio: 16/9; border-radius: 14px; overflow: hidden; background: #000; }
+    .frame-wrap iframe { width: 100%; height: 100%; border: 0; }
+    .player-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+
+    /* لعبة AR */
+    #gameCanvas {
+      width: 100%; height: 280px; border-radius: 16px;
+      background: radial-gradient(circle at top, #172542, #090c14);
+      border: 1px solid rgba(255,255,255,0.2); display: block; touch-action: none;
     }
-    .back-btn {
-      padding: 10px 18px; border-radius: 999px; border: none;
-      background: #111; color: #fff; font-weight: 700;
+    .game-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 13px; font-weight: 700; }
+
+    /* آلة حاسبة */
+    .calc-screen {
+      width: 100%; padding: 12px; border-radius: 14px; background: rgba(0,0,0,0.45);
+      text-align: left; font-size: 24px; font-weight: 800; margin-bottom: 10px; min-height: 52px;
+      direction: ltr;
     }
+    .calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .calc-btn {
+      height: 46px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(255,255,255,0.12); color: #fff; font-size: 17px; font-weight: 700;
+    }
+    .calc-btn.op { background: #00b0ff; color: #050911; }
 
     #hud {
-      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
-      z-index: 30; background: rgba(15,17,22,0.82); color: #fff;
-      padding: 8px 14px; border-radius: 999px; font-size: 12px;
-      border: 1px solid rgba(255,255,255,0.22); white-space: nowrap;
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 30;
+      background: rgba(9,12,18,0.88); border: 1px solid rgba(255,255,255,0.22);
+      padding: 7px 14px; border-radius: 999px; font-size: 12px; white-space: nowrap;
     }
 
     #start {
       position: fixed; inset: 0; z-index: 2000;
-      background: radial-gradient(circle at top, #1d263b, #090b10);
-      color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(circle at top, #1b2845, #07090e);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 14px; padding: 24px; text-align: center;
     }
     #go {
-      padding: 14px 30px; border-radius: 999px; border: none;
-      background: #fff; color: #090b10; font-weight: 900; font-size: 15px;
+      padding: 13px 28px; border-radius: 999px; border: none;
+      background: #00e5ff; color: #061018; font-weight: 900; font-size: 15px;
     }
   </style>
 </head>
 <body>
   <video id="cam" playsinline autoplay muted></video>
-  <canvas id="pts"></canvas>
+  <canvas id="overlayCanvas"></canvas>
   <div id="cursor"></div>
 
   <div id="start">
-    <h2 style="font-size:22px;">Vision AR</h2>
+    <h2 style="font-size:22px;">Vision AR Studio</h2>
     <p style="max-width:340px;font-size:13px;opacity:.85;line-height:1.6;">
-      افتح الصفحة بوضع ملء الشاشة (مو داخل CodePen) وفعّل الكاميرا. اسحب الشريط العلوي لتحريك النافذة.
+      يوتيوب مع بحث ومشغل + لعبة AR مدمجة + آلة حاسبة + تتبع يد مع بديل تلقائي للحركة واللمس.
     </p>
-    <button id="go">تشغيل</button>
+    <button id="go">تشغيل الآن</button>
   </div>
 
   <div id="panel">
-    <div class="top-bar" id="drag">
-      <div class="yt-badge"><span class="yt-dot"></span><span>YouTube</span></div>
-      <div class="search-fake">بحث في الفيديوهات...</div>
-      <button class="icon-btn hit" id="zMinus">−</button>
-      <button class="icon-btn hit" id="zPlus">+</button>
-      <button class="icon-btn hit" id="camFlip">📷</button>
+    <div class="topbar" id="dragBar">
+      <div class="app-tabs">
+        <button class="tab active hit" data-app="yt">YouTube</button>
+        <button class="tab hit" data-app="game">لعبة AR</button>
+        <button class="tab hit" data-app="calc">حاسبة</button>
+      </div>
+      <button class="btn hit" id="zMinus">−</button>
+      <button class="btn hit" id="zPlus">+</button>
+      <button class="btn hit" id="flipCam">📷</button>
     </div>
 
-    <div id="home">
-      <div class="chips">
-        <div class="chip active hit">الكل</div>
-        <div class="chip hit">AI</div>
-        <div class="chip hit">VR / AR</div>
-        <div class="chip hit">Gaming</div>
-      </div>
-      <div class="cards">
-        <div class="card hit" data-t="لا تنخدع — Apple Vision Pro">
-          <div class="thumb th-y">لا تنخدع<br>Vision Pro</div>
-          <div class="meta">مراجعة نظارة Vision Pro</div>
+    <div class="body">
+      <!-- تطبيق يوتيوب -->
+      <div id="app-yt">
+        <div class="search-row">
+          <input id="qInput" class="search-input" placeholder="ابحث عن فيديو أو قناة..." />
+          <button id="qBtn" class="btn hit">بحث</button>
         </div>
-        <div class="card hit" data-t="Introducing Qaf MCP">
-          <div class="thumb th-d">Qaf MCP<br>● ○ ○ ○</div>
-          <div class="meta">شرح Qaf MCP الجديد</div>
-        </div>
-        <div class="card hit" data-t="Spatial UI على المتصفح">
-          <div class="thumb th-b">Spatial UI<br>Web AR</div>
-          <div class="meta">واجهات عائمة بالمتصفح</div>
-        </div>
-        <div class="card hit" data-t="تجربة تتبع اليد">
-          <div class="thumb th-r">Hand AR<br>Live</div>
-          <div class="meta">التحكم باليد بدون نظارة</div>
-        </div>
-      </div>
-    </div>
 
-    <div id="player">
-      <div class="screen">
-        <div style="font-size:40px;">▶</div>
-        <div id="pTitle" style="font-weight:800;"></div>
+        <div id="ytList" class="grid">
+          <div class="card hit" data-id="dQw4w9WgXcQ" data-title="مراجعة نظارة Vision Pro">
+            <div class="thumb c1">Vision Pro<br>AR Review</div>
+            <div class="card-t">مراجعة نظارة Vision Pro</div>
+          </div>
+          <div class="card hit" data-id="aqz-KE-bpKQ" data-title="عرض 4K تجريبي">
+            <div class="thumb c2">4K Spatial<br>Demo</div>
+            <div class="card-t">عرض 4K تجريبي</div>
+          </div>
+          <div class="card hit" data-id="jNQXAC9IVRw" data-title="أول فيديو على يوتيوب">
+            <div class="thumb c3">Me at Zoo<br>Classic</div>
+            <div class="card-t">أول فيديو على يوتيوب</div>
+          </div>
+          <div class="card hit" data-id="LXb3EKWsInQ" data-title="طبيعة فائقة الوضوح">
+            <div class="thumb c4">Costa Rica<br>HDR</div>
+            <div class="card-t">طبيعة فائقة الوضوح</div>
+          </div>
+        </div>
+
+        <div id="ytPlayer" class="player-box">
+          <div class="frame-wrap">
+            <iframe id="ytFrame" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+          </div>
+          <div class="player-actions">
+            <button id="ytBack" class="btn hit">← رجوع للقائمة</button>
+            <a id="ytExt" target="_blank" rel="noopener" class="btn" style="display:inline-flex;align-items:center;text-decoration:none;">فتح في يوتيوب</a>
+            <span id="ytNow" style="font-size:12px;opacity:.85;"></span>
+          </div>
+        </div>
       </div>
-      <button class="back-btn hit" id="back">رجوع</button>
+
+      <!-- لعبة AR مدمجة -->
+      <div id="app-game" style="display:none;">
+        <div class="game-bar">
+          <span>النقاط: <b id="score">0</b></span>
+          <span>الوقت: <b id="timeLeft">30</b>s</span>
+          <button id="restartGame" class="btn hit">إعادة</button>
+        </div>
+        <canvas id="gameCanvas" width="560" height="280"></canvas>
+      </div>
+
+      <!-- آلة حاسبة -->
+      <div id="app-calc" style="display:none;">
+        <div id="calcScreen" class="calc-screen">0</div>
+        <div class="calc-grid" id="calcGrid"></div>
+      </div>
     </div>
   </div>
 
@@ -182,75 +203,200 @@
 
   <script>
     const cam = document.getElementById('cam');
-    const pts = document.getElementById('pts');
-    const ctx = pts.getContext('2d');
+    const ov = document.getElementById('overlayCanvas');
+    const octx = ov.getContext('2d');
     const cursor = document.getElementById('cursor');
     const panel = document.getElementById('panel');
-    const drag = document.getElementById('drag');
+    const dragBar = document.getElementById('dragBar');
     const hud = document.getElementById('hud');
 
     let facing = 'environment';
     let stream = null;
-    let hands = null;
-    let busy = false;
-    let lmCount = 0;
-
-    let px = window.innerWidth / 2;
-    let py = window.innerHeight * 0.14;
-    let scale = 1;
+    let px = 16, py = 64, scale = 1;
     let dragging = false, ox = 0, oy = 0;
-    let wasPinch = false, lastHit = null;
 
-    function renderPanel() {
-      panel.style.left = '0px';
-      panel.style.top = '0px';
-      panel.style.transform = `translate3d(${px - panel.offsetWidth / 2}px, ${py}px, 0) scale(${scale})`;
-    }
+    let hands = null, handsReady = false, handsBusy = false;
+    let motionCanvas = document.createElement('canvas');
+    motionCanvas.width = 96; motionCanvas.height = 72;
+    let mctx = motionCanvas.getContext('2d', { willReadFrequently: true });
+    let prevFrame = null;
+    let lastHit = null, wasPinch = false;
 
-    function fit() {
-      pts.width = window.innerWidth;
-      pts.height = window.innerHeight;
-      renderPanel();
+    function applyPanel() {
+      panel.style.transform = `translate3d(${px}px, ${py}px, 0) scale(${scale})`;
+      panel.style.transformOrigin = 'top right';
     }
-    window.addEventListener('resize', fit);
-    setTimeout(fit, 50);
+    applyPanel();
+
+    function resize() {
+      ov.width = window.innerWidth;
+      ov.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // تبديل التطبيقات
+    document.querySelectorAll('.tab').forEach(t => {
+      t.onclick = () => {
+        document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+        t.classList.add('active');
+        const app = t.dataset.app;
+        document.getElementById('app-yt').style.display = app === 'yt' ? 'block' : 'none';
+        document.getElementById('app-game').style.display = app === 'game' ? 'block' : 'none';
+        document.getElementById('app-calc').style.display = app === 'calc' ? 'block' : 'none';
+        if (app === 'game') startGame();
+      };
+    });
+
+    document.getElementById('zPlus').onclick = () => { scale = Math.min(1.2, +(scale + 0.08).toFixed(2)); applyPanel(); };
+    document.getElementById('zMinus').onclick = () => { scale = Math.max(0.7, +(scale - 0.08).toFixed(2)); applyPanel(); };
 
     // سحب باللمس
-    drag.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.icon-btn')) return;
-      dragging = true;
-      ox = e.clientX - px;
-      oy = e.clientY - py;
-      drag.setPointerCapture(e.pointerId);
+    dragBar.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.btn, .tab')) return;
+      dragging = true; ox = e.clientX - px; oy = e.clientY - py;
+      dragBar.setPointerCapture(e.pointerId);
     });
-    drag.addEventListener('pointermove', (e) => {
+    dragBar.addEventListener('pointermove', (e) => {
       if (!dragging) return;
-      px = e.clientX - ox;
-      py = e.clientY - oy;
-      renderPanel();
+      px = e.clientX - ox; py = e.clientY - oy; applyPanel();
     });
-    drag.addEventListener('pointerup', () => { dragging = false; });
+    dragBar.addEventListener('pointerup', () => dragging = false);
 
-    document.getElementById('zPlus').onclick = () => { scale = Math.min(1.25, +(scale + 0.08).toFixed(2)); renderPanel(); };
-    document.getElementById('zMinus').onclick = () => { scale = Math.max(0.65, +(scale - 0.08).toFixed(2)); renderPanel(); };
-    document.getElementById('back').onclick = () => {
-      document.getElementById('player').style.display = 'none';
-      document.getElementById('home').style.display = 'block';
+    // يوتيوب: بحث + تشغيل حقيقي
+    const ytCards = [...document.querySelectorAll('#ytList .card')];
+    function openVideo(id, title) {
+      document.getElementById('ytList').style.display = 'none';
+      document.getElementById('ytPlayer').style.display = 'block';
+      document.getElementById('ytFrame').src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1`;
+      document.getElementById('ytExt').href = `https://www.youtube.com/watch?v=${id}`;
+      document.getElementById('ytNow').textContent = title;
+    }
+    ytCards.forEach(c => c.onclick = () => openVideo(c.dataset.id, c.dataset.title));
+
+    document.getElementById('ytBack').onclick = () => {
+      document.getElementById('ytFrame').src = '';
+      document.getElementById('ytPlayer').style.display = 'none';
+      document.getElementById('ytList').style.display = 'grid';
     };
-    document.querySelectorAll('.card').forEach(c => {
-      c.onclick = () => {
-        document.getElementById('pTitle').textContent = c.dataset.t;
-        document.getElementById('home').style.display = 'none';
-        document.getElementById('player').style.display = 'block';
+
+    function runSearch() {
+      const term = document.getElementById('qInput').value.trim().toLowerCase();
+      let shown = 0;
+      ytCards.forEach(c => {
+        const match = !term || c.dataset.title.toLowerCase().includes(term);
+        c.style.display = match ? 'block' : 'none';
+        if (match) shown++;
+      });
+      if (!shown && term) {
+        openVideo('dQw4w9WgXcQ', `بحث: ${term}`);
+      }
+    }
+    document.getElementById('qBtn').onclick = runSearch;
+    document.getElementById('qInput').addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
+
+    // آلة حاسبة
+    const calcScreen = document.getElementById('calcScreen');
+    const calcGrid = document.getElementById('calcGrid');
+    let expr = '';
+    ['7','8','9','/','4','5','6','*','1','2','3','-','C','0','=','+'].forEach(k => {
+      const b = document.createElement('button');
+      b.className = 'calc-btn hit' + (['/','*','-','+','='].includes(k) ? ' op' : '');
+      b.textContent = k;
+      b.onclick = () => {
+        if (k === 'C') { expr = ''; calcScreen.textContent = '0'; return; }
+        if (k === '=') {
+          try {
+            const val = Function(`"use strict";return (${expr.replace(/[^0-9+\-*/().]/g,'')})`)();
+            expr = String(val); calcScreen.textContent = expr;
+          } catch { calcScreen.textContent = 'خطأ'; expr = ''; }
+          return;
+        }
+        expr += k; calcScreen.textContent = expr;
       };
-    });
-    document.querySelectorAll('.chip').forEach(ch => {
-      ch.onclick = () => {
-        document.querySelectorAll('.chip').forEach(x => x.classList.remove('active'));
-        ch.classList.add('active');
-      };
+      calcGrid.appendChild(b);
     });
 
+    // لعبة AR (التقاط الكرات باليد أو اللمس/الماوس)
+    const gCanvas = document.getElementById('gameCanvas');
+    const gctx = gCanvas.getContext('2d');
+    let score = 0, timeLeft = 30, orbs = [], gameTimer = null, gameActive = false;
+    let pointerGame = { x: 280, y: 140, active: false };
+
+    function spawnOrb() {
+      orbs.push({
+        x: 40 + Math.random() * (gCanvas.width - 80),
+        y: 40 + Math.random() * (gCanvas.height - 80),
+        r: 18 + Math.random() * 10,
+        vx: (Math.random() - 0.5) * 3,
+        vy: (Math.random() - 0.5) * 3
+      });
+    }
+
+    function startGame() {
+      score = 0; timeLeft = 30; orbs = []; gameActive = true;
+      document.getElementById('score').textContent = '0';
+      document.getElementById('timeLeft').textContent = '30';
+      for (let i = 0; i < 5; i++) spawnOrb();
+      clearInterval(gameTimer);
+      gameTimer = setInterval(() => {
+        if (!gameActive) return;
+        timeLeft--;
+        document.getElementById('timeLeft').textContent = timeLeft;
+        if (timeLeft <= 0) { gameActive = false; clearInterval(gameTimer); }
+      }, 1000);
+    }
+    document.getElementById('restartGame').onclick = startGame;
+
+    function hitGamePoint(clientX, clientY) {
+      const r = gCanvas.getBoundingClientRect();
+      const gx = (clientX - r.left) * (gCanvas.width / r.width);
+      const gy = (clientY - r.top) * (gCanvas.height / r.height);
+      pointerGame = { x: gx, y: gy, active: true };
+      for (let i = orbs.length - 1; i >= 0; i--) {
+        const o = orbs[i];
+        if (Math.hypot(gx - o.x, gy - o.y) <= o.r + 18) {
+          orbs.splice(i, 1);
+          score++;
+          document.getElementById('score').textContent = score;
+          spawnOrb();
+        }
+      }
+    }
+    gCanvas.addEventListener('pointerdown', e => hitGamePoint(e.clientX, e.clientY));
+    gCanvas.addEventListener('pointermove', e => { if (e.buttons) hitGamePoint(e.clientX, e.clientY); });
+
+    function drawGame() {
+      gctx.clearRect(0, 0, gCanvas.width, gCanvas.height);
+      if (!gameActive) {
+        gctx.fillStyle = '#fff';
+        gctx.font = 'bold 26px system-ui';
+        gctx.textAlign = 'center';
+        gctx.fillText(`انتهى الوقت! نقاطك: ${score}`, gCanvas.width / 2, gCanvas.height / 2);
+        requestAnimationFrame(drawGame);
+        return;
+      }
+      for (const o of orbs) {
+        o.x += o.vx; o.y += o.vy;
+        if (o.x < o.r || o.x > gCanvas.width - o.r) o.vx *= -1;
+        if (o.y < o.r || o.y > gCanvas.height - o.r) o.vy *= -1;
+        gctx.beginPath();
+        gctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+        gctx.fillStyle = '#00e5ff';
+        gctx.fill();
+      }
+      if (pointerGame.active) {
+        gctx.beginPath();
+        gctx.arc(pointerGame.x, pointerGame.y, 12, 0, Math.PI * 2);
+        gctx.strokeStyle = '#ffd426';
+        gctx.lineWidth = 3;
+        gctx.stroke();
+      }
+      requestAnimationFrame(drawGame);
+    }
+    drawGame();
+
+    // الكاميرا + MediaPipe مع بديل حركة تلقائي
     async function startCam() {
       if (stream) stream.getTracks().forEach(t => t.stop());
       stream = await navigator.mediaDevices.getUserMedia({
@@ -261,41 +407,73 @@
       await cam.play();
     }
 
-    document.getElementById('camFlip').onclick = async () => {
+    document.getElementById('flipCam').onclick = async () => {
       facing = facing === 'environment' ? 'user' : 'environment';
-      await startCam();
+      try { await startCam(); } catch {}
     };
 
-    function applyHand(x, y, pinch) {
+    function applyCursor(x, y, pinch) {
       cursor.style.display = 'block';
       cursor.style.left = x + 'px';
       cursor.style.top = y + 'px';
       cursor.classList.toggle('pinch', pinch);
 
-      if (lastHit) { lastHit.classList.remove('hover-hit'); lastHit = null; }
+      if (lastHit) { lastHit.classList.remove('hit-mark'); lastHit = null; }
       const el = document.elementFromPoint(x, y);
       const hit = el ? el.closest('.hit') : null;
-      if (hit) { hit.classList.add('hover-hit'); lastHit = hit; }
+      if (hit) { hit.classList.add('hit-mark'); lastHit = hit; }
 
       if (pinch && !wasPinch) {
-        if (el && el.closest('#drag') && !el.closest('.icon-btn')) {
+        if (el && el.closest('#dragBar') && !el.closest('.btn, .tab')) {
           dragging = true; ox = x - px; oy = y - py;
         } else if (hit) {
           hit.click();
         }
       }
-      if (pinch && dragging) { px = x - ox; py = y - oy; renderPanel(); }
+      if (pinch && dragging) { px = x - ox; py = y - oy; applyPanel(); }
       if (!pinch) dragging = false;
       wasPinch = pinch;
+
+      if (document.getElementById('app-game').style.display !== 'none') {
+        hitGamePoint(x, y);
+      }
     }
 
-    async function tick() {
-      if (hands && cam.readyState >= 2 && !busy) {
-        busy = true;
-        try { await hands.send({ image: cam }); } catch (_) {}
-        busy = false;
+    function motionFallback() {
+      mctx.drawImage(cam, 0, 0, motionCanvas.width, motionCanvas.height);
+      const frame = mctx.getImageData(0, 0, motionCanvas.width, motionCanvas.height).data;
+      let sumX = 0, sumY = 0, count = 0;
+      if (prevFrame) {
+        for (let i = 0; i < frame.length; i += 4) {
+          const diff = Math.abs(frame[i] - prevFrame[i]) + Math.abs(frame[i+1] - prevFrame[i+1]);
+          if (diff > 55) {
+            const idx = i / 4;
+            sumX += idx % motionCanvas.width;
+            sumY += Math.floor(idx / motionCanvas.width);
+            count++;
+          }
+        }
       }
-      requestAnimationFrame(tick);
+      prevFrame = new Uint8ClampedArray(frame);
+      if (count > 45) {
+        const x = (sumX / count / motionCanvas.width) * window.innerWidth;
+        const y = (sumY / count / motionCanvas.height) * window.innerHeight;
+        hud.textContent = `تتبع حركة بديل (${count}) — حرك يدك`;
+        applyCursor(x, y, count > 420);
+      }
+    }
+
+    async function loop() {
+      if (cam.readyState >= 2) {
+        if (handsReady && hands && !handsBusy) {
+          handsBusy = true;
+          try { await hands.send({ image: cam }); } catch { handsReady = false; }
+          handsBusy = false;
+        } else if (!handsReady) {
+          motionFallback();
+        }
+      }
+      requestAnimationFrame(loop);
     }
 
     document.getElementById('go').onclick = async () => {
@@ -303,35 +481,36 @@
       hud.textContent = 'تشغيل الكاميرا...';
       try {
         await startCam();
-        hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
-        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
-        hands.onResults(res => {
-          ctx.clearRect(0, 0, pts.width, pts.height);
-          const lms = res.multiHandLandmarks;
-          if (lms && lms.length) {
-            const lm = lms[0];
-            lmCount = lm.length;
-            ctx.fillStyle = '#fff';
-            for (const p of lm) {
-              ctx.beginPath();
-              ctx.arc(p.x * pts.width, p.y * pts.height, 3.5, 0, Math.PI * 2);
-              ctx.fill();
+        if (window.Hands) {
+          hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+          hands.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+          hands.onResults(res => {
+            octx.clearRect(0, 0, ov.width, ov.height);
+            const lms = res.multiHandLandmarks;
+            if (lms && lms.length) {
+              handsReady = true;
+              const lm = lms[0];
+              octx.fillStyle = '#00e5ff';
+              for (const p of lm) {
+                octx.beginPath();
+                octx.arc(p.x * ov.width, p.y * ov.height, 4, 0, Math.PI * 2);
+                octx.fill();
+              }
+              const idx = lm[8], th = lm[4];
+              const pinch = Math.hypot(idx.x - th.x, idx.y - th.y) < 0.07;
+              hud.textContent = `MediaPipe نشط ${pinch ? '• قرص' : ''}`;
+              applyCursor(idx.x * window.innerWidth, idx.y * window.innerHeight, pinch);
+            } else {
+              hud.textContent = 'MediaPipe بانتظار اليد (أو استخدم اللمس/الحركة)';
             }
-            const idx = lm[8], th = lm[4];
-            const x = idx.x * window.innerWidth;
-            const y = idx.y * window.innerHeight;
-            const pinch = Math.hypot(idx.x - th.x, idx.y - th.y) < 0.07;
-            hud.textContent = `يد (${lmCount} نقاط) ${pinch ? '• قرص' : ''}`;
-            applyHand(x, y, pinch);
-          } else {
-            cursor.style.display = 'none';
-            dragging = false;
-            hud.textContent = 'الكاميرا شغالة — لا توجد يد (جرّب 📷)';
-          }
-        });
-        tick();
+          });
+          setTimeout(() => { if (!handsReady) hud.textContent = 'وضع الحركة البديل شغال + اللمس'; }, 3500);
+        } else {
+          hud.textContent = 'وضع الحركة البديل شغال + اللمس';
+        }
+        loop();
       } catch (e) {
-        hud.textContent = 'خطأ: ' + (e.message || 'الكاميرا');
+        hud.textContent = 'تعذر فتح الكاميرا — اللمس واللعبة والحاسبة شغالين';
       }
     };
   </script>
