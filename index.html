@@ -2,543 +2,338 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>AR Floating Screen - Vision Style</title>
-
-  <!-- مكتبات MediaPipe المجانية لتتبع اليد -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Vision AR</title>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
-
   <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      user-select: none;
-      -webkit-tap-highlight-color: transparent;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0d12; font-family: system-ui, -apple-system, sans-serif; }
 
-    body, html {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: #000;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    }
+    #cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
+    #pts { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
 
-    /* بث الكاميرا الخلفية */
-    #camera-feed {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      z-index: 1;
-    }
-
-    /* طبقة عرض نقاط اليد (اختيارية) */
-    #hand-canvas {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      z-index: 2;
-      pointer-events: none;
-    }
-
-    /* مؤشر اليد العائم */
     #cursor {
-      position: fixed;
-      width: 26px;
-      height: 26px;
-      border-radius: 50%;
-      border: 3px solid rgba(255, 255, 255, 0.9);
-      background: rgba(255, 255, 255, 0.25);
-      box-shadow: 0 0 15px rgba(255, 255, 255, 0.6);
-      transform: translate(-50%, -50%);
-      z-index: 9999;
-      pointer-events: none;
-      transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease;
-      display: none;
+      position: fixed; width: 34px; height: 34px; border-radius: 50%;
+      border: 2.5px solid #fff; background: rgba(255,255,255,0.22);
+      box-shadow: 0 0 0 6px rgba(255,255,255,0.12), 0 8px 24px rgba(0,0,0,0.45);
+      transform: translate(-50%, -50%); z-index: 999; pointer-events: none; display: none;
     }
+    #cursor.pinch { background: rgba(255,255,255,0.92); transform: translate(-50%, -50%) scale(0.72); }
 
-    #cursor.pinching {
-      transform: translate(-50%, -50%) scale(0.7);
-      background: rgba(0, 212, 255, 0.85);
-      border-color: #00d4ff;
-      box-shadow: 0 0 20px #00d4ff;
-    }
-
-    /* النافذة العائمة بأسلوب Vision Pro */
-    #floating-window {
-      position: fixed;
-      top: 15%;
-      left: 50%;
-      transform: translateX(-50%) scale(1);
-      width: 90vw;
-      max-width: 540px;
-      background: rgba(25, 25, 30, 0.65);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border: 1px solid rgba(255, 255, 255, 0.28);
-      border-radius: 26px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    /* نافذة زجاجية قريبة من أسلوب Vision Pro */
+    #panel {
+      position: fixed; left: 50%; top: 14%;
+      width: min(94vw, 680px);
+      transform: translate3d(-50%, 0, 0) scale(1);
+      transform-origin: center top;
       z-index: 10;
-      color: #fff;
+      border-radius: 28px;
+      background: rgba(245, 247, 252, 0.78);
+      backdrop-filter: blur(26px) saturate(160%);
+      -webkit-backdrop-filter: blur(26px) saturate(160%);
+      border: 1px solid rgba(255,255,255,0.65);
+      box-shadow: 0 24px 70px rgba(0,0,0,0.45);
+      color: #111318;
       overflow: hidden;
-      transition: box-shadow 0.2s ease;
     }
 
-    #floating-window.dragging {
-      box-shadow: 0 25px 60px rgba(0, 212, 255, 0.35);
-      border-color: rgba(0, 212, 255, 0.7);
-    }
-
-    /* الشريط العلوي (للسحب) */
-    .window-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+    .top-bar {
+      display: flex; align-items: center; gap: 10px;
       padding: 12px 16px;
-      background: rgba(255, 255, 255, 0.08);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-      cursor: grab;
+      background: rgba(255,255,255,0.45);
+      border-bottom: 1px solid rgba(0,0,0,0.08);
+      touch-action: none;
     }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-weight: 700;
-      font-size: 15px;
+    .yt-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-weight: 800; font-size: 14px; color: #111;
+      padding: 6px 10px; border-radius: 999px; background: rgba(255,255,255,0.7);
     }
-
-    .brand-dot {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background: #ff0033;
-      box-shadow: 0 0 8px #ff0033;
+    .yt-dot { width: 10px; height: 10px; border-radius: 50%; background: #ff0033; }
+    .search-fake {
+      flex: 1; height: 34px; border-radius: 999px;
+      background: rgba(255,255,255,0.75); border: 1px solid rgba(0,0,0,0.08);
+      display: flex; align-items: center; padding: 0 14px; font-size: 13px; color: #444;
     }
-
-    .win-controls {
-      display: flex;
-      gap: 8px;
+    .icon-btn {
+      width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.1);
+      background: rgba(255,255,255,0.75); color: #111; font-weight: 700; font-size: 15px;
     }
+    .hover-hit { outline: 3px solid #007aff !important; }
 
-    .ctrl-btn {
-      width: 30px;
-      height: 30px;
-      border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, 0.25);
-      background: rgba(255, 255, 255, 0.15);
-      color: #fff;
-      font-size: 15px;
-      font-weight: bold;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
+    .chips {
+      display: flex; gap: 8px; padding: 10px 16px; overflow-x: auto; scrollbar-width: none;
     }
-
-    .ctrl-btn.hovered {
-      background: rgba(255, 255, 255, 0.35);
-      transform: scale(1.1);
+    .chip {
+      padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: rgba(0,0,0,0.08); color: #111; white-space: nowrap;
     }
+    .chip.active { background: #111; color: #fff; }
 
-    /* شريط الفئات */
-    .categories {
-      display: flex;
-      gap: 8px;
-      padding: 10px 14px;
-      overflow-x: auto;
-      scrollbar-width: none;
+    .cards {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px; padding: 4px 16px 16px;
     }
-
-    .cat-pill {
-      padding: 6px 14px;
-      border-radius: 20px;
-      background: rgba(255, 255, 255, 0.12);
-      font-size: 12px;
-      white-space: nowrap;
-      border: 1px solid transparent;
+    .card {
+      border-radius: 18px; overflow: hidden;
+      background: rgba(255,255,255,0.72);
+      border: 1px solid rgba(255,255,255,0.8);
+      box-shadow: 0 8px 20px rgba(0,0,0,0.08);
     }
-
-    .cat-pill.active, .cat-pill.hovered {
-      background: #fff;
-      color: #000;
-      font-weight: 600;
-    }
-
-    /* شبكة الفيديوهات */
-    .video-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      padding: 0 14px 14px;
-    }
-
-    .video-card {
-      background: rgba(255, 255, 255, 0.08);
-      border-radius: 16px;
-      overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      transition: transform 0.15s ease, border-color 0.15s ease;
-    }
-
-    .video-card.hovered {
-      transform: scale(1.03);
-      border-color: #00d4ff;
-      background: rgba(255, 255, 255, 0.18);
-    }
-
     .thumb {
-      height: 85px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-      font-size: 14px;
-      text-align: center;
-      padding: 6px;
+      height: 112px; display: flex; align-items: center; justify-content: center;
+      text-align: center; padding: 10px; font-weight: 900; font-size: 16px; line-height: 1.2;
+    }
+    .th-y { background: linear-gradient(135deg, #ffe047, #f5b301); color: #111; }
+    .th-b { background: linear-gradient(135deg, #4da3ff, #1b5cff); color: #fff; }
+    .th-d { background: linear-gradient(135deg, #2b303a, #111318); color: #fff; }
+    .th-r { background: linear-gradient(135deg, #ff5f6d, #d90429); color: #fff; }
+    .meta { padding: 10px 12px; font-size: 13px; font-weight: 700; color: #111; }
+
+    #player { display: none; padding: 16px; }
+    .screen {
+      height: 210px; border-radius: 18px; background: #0c0e14; color: #fff;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 8px; margin-bottom: 12px;
+    }
+    .back-btn {
+      padding: 10px 18px; border-radius: 999px; border: none;
+      background: #111; color: #fff; font-weight: 700;
     }
 
-    .t1 { background: linear-gradient(135deg, #facc15, #f59e0b); color: #111; }
-    .t2 { background: linear-gradient(135deg, #3b82f6, #1d4ed8); color: #fff; }
-    .t3 { background: linear-gradient(135deg, #10b981, #047857); color: #fff; }
-    .t4 { background: linear-gradient(135deg, #ec4899, #be185d); color: #fff; }
-
-    .video-title {
-      padding: 8px 10px;
-      font-size: 12px;
-      font-weight: 600;
-      line-height: 1.3;
+    #hud {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      z-index: 30; background: rgba(15,17,22,0.82); color: #fff;
+      padding: 8px 14px; border-radius: 999px; font-size: 12px;
+      border: 1px solid rgba(255,255,255,0.22); white-space: nowrap;
     }
 
-    /* مشغل فيديو داخلي عند الضغط */
-    #player-view {
-      display: none;
-      padding: 14px;
-      text-align: center;
+    #start {
+      position: fixed; inset: 0; z-index: 2000;
+      background: radial-gradient(circle at top, #1d263b, #090b10);
+      color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; padding: 24px; text-align: center;
     }
-
-    #player-screen {
-      width: 100%;
-      height: 180px;
-      border-radius: 16px;
-      background: rgba(0, 0, 0, 0.75);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      margin-bottom: 12px;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-    }
-
-    /* شريط الحالة السفلي */
-    #status-bar {
-      position: fixed;
-      bottom: 18px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: rgba(0, 0, 0, 0.65);
-      backdrop-filter: blur(10px);
-      color: #fff;
-      padding: 8px 16px;
-      border-radius: 30px;
-      font-size: 12px;
-      z-index: 20;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      white-space: nowrap;
-    }
-
-    /* شاشة البداية لطلب إذن الكاميرا */
-    #start-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(10, 10, 15, 0.92);
-      z-index: 10000;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      color: #fff;
-      text-align: center;
-      padding: 20px;
-      gap: 16px;
-    }
-
-    #start-btn {
-      padding: 14px 32px;
-      border-radius: 30px;
-      border: none;
-      background: linear-gradient(135deg, #00d4ff, #0077ff);
-      color: #fff;
-      font-size: 16px;
-      font-weight: bold;
-      cursor: pointer;
-      box-shadow: 0 10px 25px rgba(0, 119, 255, 0.5);
+    #go {
+      padding: 14px 30px; border-radius: 999px; border: none;
+      background: #fff; color: #090b10; font-weight: 900; font-size: 15px;
     }
   </style>
 </head>
 <body>
-
-  <!-- بث الكاميرا -->
-  <video id="camera-feed" playsinline autoplay muted></video>
-  <canvas id="hand-canvas"></canvas>
-
-  <!-- مؤشر اليد -->
+  <video id="cam" playsinline autoplay muted></video>
+  <canvas id="pts"></canvas>
   <div id="cursor"></div>
 
-  <!-- شاشة البداية -->
-  <div id="start-overlay">
-    <h2>شاشة الواقع المعزز (AR)</h2>
-    <p style="font-size: 14px; color: #ccc; max-width: 320px;">
-      حرّك إصبع السبابة لتوجيه المؤشر، واقرص (الإبهام + السبابة) للضغط على الفيديوهات أو سحب النافذة من الأعلى.
+  <div id="start">
+    <h2 style="font-size:22px;">Vision AR</h2>
+    <p style="max-width:340px;font-size:13px;opacity:.85;line-height:1.6;">
+      افتح الصفحة بوضع ملء الشاشة (مو داخل CodePen) وفعّل الكاميرا. اسحب الشريط العلوي لتحريك النافذة.
     </p>
-    <button id="start-btn">تشغيل الكاميرا وتتبع اليد</button>
+    <button id="go">تشغيل</button>
   </div>
 
-  <!-- النافذة العائمة -->
-  <div id="floating-window">
-    <div class="window-header" id="drag-handle">
-      <div class="brand">
-        <span class="brand-dot"></span>
-        <span>YouTube AR</span>
-      </div>
-      <div class="win-controls">
-        <button class="ctrl-btn interactive" id="btn-zoom-out" title="تصغير">−</button>
-        <button class="ctrl-btn interactive" id="btn-zoom-in" title="تكبير">+</button>
-        <button class="ctrl-btn interactive" id="btn-reset" title="إعادة ضبط">↺</button>
-      </div>
+  <div id="panel">
+    <div class="top-bar" id="drag">
+      <div class="yt-badge"><span class="yt-dot"></span><span>YouTube</span></div>
+      <div class="search-fake">بحث في الفيديوهات...</div>
+      <button class="icon-btn hit" id="zMinus">−</button>
+      <button class="icon-btn hit" id="zPlus">+</button>
+      <button class="icon-btn hit" id="camFlip">📷</button>
     </div>
 
-    <div id="home-view">
-      <div class="categories">
-        <div class="cat-pill active interactive">الكل</div>
-        <div class="cat-pill interactive">ألعاب</div>
-        <div class="cat-pill interactive">تقنية</div>
-        <div class="cat-pill interactive">ذكاء اصطناعي</div>
+    <div id="home">
+      <div class="chips">
+        <div class="chip active hit">الكل</div>
+        <div class="chip hit">AI</div>
+        <div class="chip hit">VR / AR</div>
+        <div class="chip hit">Gaming</div>
       </div>
-
-      <div class="video-grid">
-        <div class="video-card interactive" data-title="مراجعة نظارة Apple Vision Pro">
-          <div class="thumb t1">لا تنخدع<br>Vision Pro</div>
-          <div class="video-title">مراجعة نظارة Apple Vision Pro</div>
+      <div class="cards">
+        <div class="card hit" data-t="لا تنخدع — Apple Vision Pro">
+          <div class="thumb th-y">لا تنخدع<br>Vision Pro</div>
+          <div class="meta">مراجعة نظارة Vision Pro</div>
         </div>
-        <div class="video-card interactive" data-title="تجربة Qaf MCP الجديد">
-          <div class="thumb t2">Qaf MCP<br>تجربة جديدة</div>
-          <div class="video-title">تجربة Qaf MCP الجديد</div>
+        <div class="card hit" data-t="Introducing Qaf MCP">
+          <div class="thumb th-d">Qaf MCP<br>● ○ ○ ○</div>
+          <div class="meta">شرح Qaf MCP الجديد</div>
         </div>
-        <div class="video-card interactive" data-title="كيف تصمم تطبيق AR على الموبايل">
-          <div class="thumb t3">AR بالمتصفح<br>مجانا</div>
-          <div class="video-title">كيف تصمم تطبيق AR على الموبايل</div>
+        <div class="card hit" data-t="Spatial UI على المتصفح">
+          <div class="thumb th-b">Spatial UI<br>Web AR</div>
+          <div class="meta">واجهات عائمة بالمتصفح</div>
         </div>
-        <div class="video-card interactive" data-title="أفضل ألعاب الواقع المختلط">
-          <div class="thumb t4">ألعاب VR<br>2026</div>
-          <div class="video-title">أفضل ألعاب الواقع المختلط</div>
+        <div class="card hit" data-t="تجربة تتبع اليد">
+          <div class="thumb th-r">Hand AR<br>Live</div>
+          <div class="meta">التحكم باليد بدون نظارة</div>
         </div>
       </div>
     </div>
 
-    <div id="player-view">
-      <div id="player-screen">
-        <div style="font-size: 38px; margin-bottom: 8px;">▶</div>
-        <div id="playing-title" style="font-size: 14px; font-weight: bold;">جاري التشغيل...</div>
+    <div id="player">
+      <div class="screen">
+        <div style="font-size:40px;">▶</div>
+        <div id="pTitle" style="font-weight:800;"></div>
       </div>
-      <button class="ctrl-btn interactive" id="btn-back" style="width: auto; padding: 0 20px; border-radius: 20px; margin: 0 auto;">
-        رجوع للرئيسية
-      </button>
+      <button class="back-btn hit" id="back">رجوع</button>
     </div>
   </div>
 
-  <div id="status-bar">اضغط "تشغيل" لبدء تتبع اليد</div>
+  <div id="hud">جاهز</div>
 
   <script>
-    const videoEl = document.getElementById('camera-feed');
-    const canvasEl = document.getElementById('hand-canvas');
-    const ctx = canvasEl.getContext('2d');
-    const cursorEl = document.getElementById('cursor');
-    const statusEl = document.getElementById('status-bar');
-    const floatWin = document.getElementById('floating-window');
-    const dragHandle = document.getElementById('drag-handle');
-    const startOverlay = document.getElementById('start-overlay');
-    const startBtn = document.getElementById('start-btn');
+    const cam = document.getElementById('cam');
+    const pts = document.getElementById('pts');
+    const ctx = pts.getContext('2d');
+    const cursor = document.getElementById('cursor');
+    const panel = document.getElementById('panel');
+    const drag = document.getElementById('drag');
+    const hud = document.getElementById('hud');
 
-    const homeView = document.getElementById('home-view');
-    const playerView = document.getElementById('player-view');
-    const playingTitle = document.getElementById('playing-title');
+    let facing = 'environment';
+    let stream = null;
+    let hands = null;
+    let busy = false;
+    let lmCount = 0;
 
-    let currentScale = 1;
-    let isPinching = false;
-    let wasPinching = false;
-    let isDraggingWindow = false;
-    let dragOffsetX = 0;
-    let dragOffsetY = 0;
-    let lastHovered = null;
+    let px = window.innerWidth / 2;
+    let py = window.innerHeight * 0.14;
+    let scale = 1;
+    let dragging = false, ox = 0, oy = 0;
+    let wasPinch = false, lastHit = null;
 
-    // أزرار التكبير والتصغير وإعادة الضبط
-    function updateScale(delta) {
-      currentScale = Math.min(1.4, Math.max(0.6, currentScale + delta));
-      floatWin.style.transform = `translateX(-50%) scale(${currentScale})`;
+    function renderPanel() {
+      panel.style.left = '0px';
+      panel.style.top = '0px';
+      panel.style.transform = `translate3d(${px - panel.offsetWidth / 2}px, ${py}px, 0) scale(${scale})`;
     }
 
-    document.getElementById('btn-zoom-in').addEventListener('click', () => updateScale(0.1));
-    document.getElementById('btn-zoom-out').addEventListener('click', () => updateScale(-0.1));
-    document.getElementById('btn-reset').addEventListener('click', () => {
-      currentScale = 1;
-      floatWin.style.top = '15%';
-      floatWin.style.left = '50%';
-      floatWin.style.transform = 'translateX(-50%) scale(1)';
-    });
-
-    document.getElementById('btn-back').addEventListener('click', () => {
-      playerView.style.display = 'none';
-      homeView.style.display = 'block';
-    });
-
-    // تفاعل بطاقات الفيديو
-    document.querySelectorAll('.video-card').forEach(card => {
-      card.addEventListener('click', () => {
-        playingTitle.textContent = card.getAttribute('data-title');
-        homeView.style.display = 'none';
-        playerView.style.display = 'block';
-      });
-    });
-
-    // تفاعل الفئات
-    document.querySelectorAll('.cat-pill').forEach(pill => {
-      pill.addEventListener('click', () => {
-        document.querySelectorAll('.cat-pill').forEach(p => p.classList.remove('active'));
-        pill.classList.add('active');
-      });
-    });
-
-    // ضبط أبعاد الكانفاس
-    function resizeCanvas() {
-      canvasEl.width = window.innerWidth;
-      canvasEl.height = window.innerHeight;
+    function fit() {
+      pts.width = window.innerWidth;
+      pts.height = window.innerHeight;
+      renderPanel();
     }
-    window.addEventListener('resize', resizeCanvas);
-    resizeCanvas();
+    window.addEventListener('resize', fit);
+    setTimeout(fit, 50);
 
-    // التحقق من العناصر تحت المؤشر
-    function handlePointer(x, y, pinching) {
-      cursorEl.style.display = 'block';
-      cursorEl.style.left = `${x}px`;
-      cursorEl.style.top = `${y}px`;
-      cursorEl.classList.toggle('pinching', pinching);
+    // سحب باللمس
+    drag.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.icon-btn')) return;
+      dragging = true;
+      ox = e.clientX - px;
+      oy = e.clientY - py;
+      drag.setPointerCapture(e.pointerId);
+    });
+    drag.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      px = e.clientX - ox;
+      py = e.clientY - oy;
+      renderPanel();
+    });
+    drag.addEventListener('pointerup', () => { dragging = false; });
 
-      // إزالة التحديد السابق
-      if (lastHovered) {
-        lastHovered.classList.remove('hovered');
-        lastHovered = null;
-      }
+    document.getElementById('zPlus').onclick = () => { scale = Math.min(1.25, +(scale + 0.08).toFixed(2)); renderPanel(); };
+    document.getElementById('zMinus').onclick = () => { scale = Math.max(0.65, +(scale - 0.08).toFixed(2)); renderPanel(); };
+    document.getElementById('back').onclick = () => {
+      document.getElementById('player').style.display = 'none';
+      document.getElementById('home').style.display = 'block';
+    };
+    document.querySelectorAll('.card').forEach(c => {
+      c.onclick = () => {
+        document.getElementById('pTitle').textContent = c.dataset.t;
+        document.getElementById('home').style.display = 'none';
+        document.getElementById('player').style.display = 'block';
+      };
+    });
+    document.querySelectorAll('.chip').forEach(ch => {
+      ch.onclick = () => {
+        document.querySelectorAll('.chip').forEach(x => x.classList.remove('active'));
+        ch.classList.add('active');
+      };
+    });
 
-      const target = document.elementFromPoint(x, y);
-
-      // منطق سحب النافذة من الشريط العلوي
-      if (pinching && !wasPinching) {
-        if (target && (target === dragHandle || dragHandle.contains(target)) && !target.classList.contains('ctrl-btn')) {
-          const rect = floatWin.getBoundingClientRect();
-          isDraggingWindow = true;
-          dragOffsetX = x - (rect.left + rect.width / 2);
-          dragOffsetY = y - rect.top;
-          floatWin.classList.add('dragging');
-        } else if (target) {
-          const clickable = target.closest('.interactive');
-          if (clickable) clickable.click();
-        }
-      }
-
-      if (pinching && isDraggingWindow) {
-        floatWin.style.left = `${x - dragOffsetX}px`;
-        floatWin.style.top = `${y - dragOffsetY}px`;
-      }
-
-      if (!pinching && isDraggingWindow) {
-        isDraggingWindow = false;
-        floatWin.classList.remove('dragging');
-      }
-
-      // تأثير التحويم (Hover)
-      if (target) {
-        const hoverable = target.closest('.interactive');
-        if (hoverable) {
-          hoverable.classList.add('hovered');
-          lastHovered = hoverable;
-        }
-      }
-
-      wasPinching = pinching;
+    async function startCam() {
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false
+      });
+      cam.srcObject = stream;
+      await cam.play();
     }
 
-    // تشغيل الكاميرا الخلفية و MediaPipe Hands
-    async function initAR() {
-      startOverlay.style.display = 'none';
-      statusEl.textContent = 'جاري تشغيل الكاميرا وتتبع اليد...';
+    document.getElementById('camFlip').onclick = async () => {
+      facing = facing === 'environment' ? 'user' : 'environment';
+      await startCam();
+    };
 
-      const hands = new Hands({
-        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
-      });
+    function applyHand(x, y, pinch) {
+      cursor.style.display = 'block';
+      cursor.style.left = x + 'px';
+      cursor.style.top = y + 'px';
+      cursor.classList.toggle('pinch', pinch);
 
-      hands.setOptions({
-        maxNumHands: 1,
-        modelComplexity: 1,
-        minDetectionConfidence: 0.65,
-        minTrackingConfidence: 0.6
-      });
+      if (lastHit) { lastHit.classList.remove('hover-hit'); lastHit = null; }
+      const el = document.elementFromPoint(x, y);
+      const hit = el ? el.closest('.hit') : null;
+      if (hit) { hit.classList.add('hover-hit'); lastHit = hit; }
 
-      hands.onResults((results) => {
-        ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
-
-        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
-          const lm = results.multiHandLandmarks[0];
-          const indexTip = lm[8];  // طرف السبابة
-          const thumbTip = lm[4];  // طرف الإبهام
-
-          const x = indexTip.x * window.innerWidth;
-          const y = indexTip.y * window.innerHeight;
-
-          // حساب المسافة بين الإبهام والسبابة (للقرص / النقر)
-          const dx = indexTip.x - thumbTip.x;
-          const dy = indexTip.y - thumbTip.y;
-          const dist = Math.hypot(dx, dy);
-
-          isPinching = dist < 0.055;
-          statusEl.textContent = isPinching ? '🔵 ضغط / سحب فعّال' : '✋ اليد مكتشفة (اقرص للنقر)';
-
-          handlePointer(x, y, isPinching);
-        } else {
-          cursorEl.style.display = 'none';
-          statusEl.textContent = 'ضع يدك أمام الكاميرا للتحكم';
-          isDraggingWindow = false;
-          floatWin.classList.remove('dragging');
-          wasPinching = false;
+      if (pinch && !wasPinch) {
+        if (el && el.closest('#drag') && !el.closest('.icon-btn')) {
+          dragging = true; ox = x - px; oy = y - py;
+        } else if (hit) {
+          hit.click();
         }
-      });
+      }
+      if (pinch && dragging) { px = x - ox; py = y - oy; renderPanel(); }
+      if (!pinch) dragging = false;
+      wasPinch = pinch;
+    }
 
+    async function tick() {
+      if (hands && cam.readyState >= 2 && !busy) {
+        busy = true;
+        try { await hands.send({ image: cam }); } catch (_) {}
+        busy = false;
+      }
+      requestAnimationFrame(tick);
+    }
+
+    document.getElementById('go').onclick = async () => {
+      document.getElementById('start').style.display = 'none';
+      hud.textContent = 'تشغيل الكاميرا...';
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
-          audio: false
+        await startCam();
+        hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+        hands.onResults(res => {
+          ctx.clearRect(0, 0, pts.width, pts.height);
+          const lms = res.multiHandLandmarks;
+          if (lms && lms.length) {
+            const lm = lms[0];
+            lmCount = lm.length;
+            ctx.fillStyle = '#fff';
+            for (const p of lm) {
+              ctx.beginPath();
+              ctx.arc(p.x * pts.width, p.y * pts.height, 3.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            const idx = lm[8], th = lm[4];
+            const x = idx.x * window.innerWidth;
+            const y = idx.y * window.innerHeight;
+            const pinch = Math.hypot(idx.x - th.x, idx.y - th.y) < 0.07;
+            hud.textContent = `يد (${lmCount} نقاط) ${pinch ? '• قرص' : ''}`;
+            applyHand(x, y, pinch);
+          } else {
+            cursor.style.display = 'none';
+            dragging = false;
+            hud.textContent = 'الكاميرا شغالة — لا توجد يد (جرّب 📷)';
+          }
         });
-        videoEl.srcObject = stream;
-
-        const camera = new Camera(videoEl, {
-          onFrame: async () => {
-            await hands.send({ image: videoEl });
-          },
-          width: 640,
-          height: 480
-        });
-        camera.start();
-      } catch (err) {
-        statusEl.textContent = 'تعذر فتح الكاميرا (تأكد من استخدام HTTPS أو منح الإذن)';
+        tick();
+      } catch (e) {
+        hud.textContent = 'خطأ: ' + (e.message || 'الكاميرا');
       }
-    }
-
-    startBtn.addEventListener('click', initAR);
+    };
   </script>
 </body>
 </html>
