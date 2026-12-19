@@ -3,68 +3,120 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AR Shooter — ربط الخصم</title>
+  <title>AR Combat</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%;
-      overflow: hidden; background: #000; color: #fff;
+      overflow: hidden; background: #05070b; color: #f8fafc;
       font-family: system-ui, -apple-system, sans-serif;
     }
     video {
       position: fixed; inset: 0; width: 100%; height: 100%;
-      object-fit: cover; z-index: 1;
+      object-fit: cover; z-index: 1; background: #000;
     }
     .crosshair {
       position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
-      width: 34px; height: 34px; border: 2px solid #22c55e; border-radius: 50%;
-      z-index: 10; pointer-events: none;
+      width: 34px; height: 34px; border: 2px solid rgba(34, 197, 94, 0.9);
+      border-radius: 50%; z-index: 8; pointer-events: none; transition: 0.15s;
     }
     .crosshair::after {
       content: ""; position: absolute; left: 50%; top: 50%;
       transform: translate(-50%, -50%); width: 6px; height: 6px;
       background: #ef4444; border-radius: 50%;
     }
-    .panel {
-      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20;
-      display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center;
-      background: rgba(0, 0, 0, 0.72); border: 1px solid rgba(255,255,255,0.2);
-      border-radius: 16px; padding: 10px 12px; font-size: 13px; font-weight: 700;
+    body.scope .crosshair {
+      width: 140px; height: 140px; border: 3px solid #22c55e;
+      box-shadow: 0 0 0 9999px rgba(0,0,0,0.55);
     }
-    .room-box {
-      position: fixed; inset: 0; z-index: 30;
+    .flash {
+      position: fixed; inset: 0; background: rgba(239,68,68,0.45);
+      z-index: 12; pointer-events: none; opacity: 0; transition: opacity 0.15s;
+    }
+
+    /* الشريط العلوي */
+    .top-hud {
+      position: fixed; top: 10px; left: 10px; right: 10px; z-index: 20;
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+    }
+    .hud-row {
+      display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    .pill {
+      background: rgba(15, 23, 42, 0.86); border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 700;
+      display: flex; align-items: center; gap: 8px; backdrop-filter: blur(6px);
+    }
+    .hp-wrap { display: flex; align-items: center; gap: 6px; }
+    .hp-bar {
+      width: 78px; height: 7px; background: #1e293b; border-radius: 99px; overflow: hidden;
+    }
+    .hp-fill {
+      height: 100%; width: 100%; background: #22c55e; transition: width 0.2s, background 0.2s;
+    }
+    .status-on { color: #4ade80; border-color: rgba(74,222,128,0.45); }
+    .status-off { color: #cbd5e1; }
+
+    /* أزرار اللعب السفلية */
+    .bottom-hud {
+      position: fixed; left: 10px; right: 10px; bottom: 12px; z-index: 20;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .combat-row {
+      display: flex; justify-content: space-between; align-items: flex-end; gap: 10px;
+    }
+    .side-btns {
+      display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
+    }
+    .mini-row { display: flex; gap: 8px; }
+    .btn {
+      border: 0; border-radius: 14px; padding: 11px 15px; color: #fff;
+      font-size: 13px; font-weight: 800; cursor: pointer;
+      background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(255,255,255,0.14);
+    }
+    .btn:active { transform: scale(0.95); }
+    .btn-reload { background: #0f4c5c; border-color: rgba(34,211,238,0.4); }
+    .btn-scope { background: #4c1d95; border-color: rgba(192,132,252,0.4); }
+    .btn-hit { background: #9a3412; border-color: rgba(251,146,60,0.45); }
+    .btn-shoot {
+      width: 96px; height: 96px; border-radius: 22px;
+      background: linear-gradient(145deg, #b91c1c, #7f1d1d);
+      border: 2px solid rgba(248,113,113,0.65); font-size: 17px; font-weight: 900;
+      box-shadow: 0 8px 25px rgba(185,28,28,0.45);
+    }
+    .util-row {
+      display: flex; justify-content: center; flex-wrap: wrap; gap: 7px;
+    }
+    .util-row .btn {
+      padding: 8px 12px; font-size: 12px; border-radius: 12px;
+      background: rgba(15, 23, 42, 0.88);
+    }
+
+    /* نافذة ربط الخصم (بدل prompt) */
+    .modal {
+      position: fixed; inset: 0; z-index: 40;
       display: flex; align-items: center; justify-content: center; padding: 18px;
-      background: rgba(5, 8, 15, 0.92);
+      background: rgba(2, 6, 23, 0.88); backdrop-filter: blur(5px);
     }
     .hidden { display: none !important; }
     .card {
-      width: min(400px, 95vw); background: #0f172a;
+      width: min(380px, 94vw); background: #0f172a;
       border: 1px solid rgba(56,189,248,0.4); border-radius: 22px;
       padding: 20px; text-align: center;
     }
-    input {
-      width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #334155;
-      background: #020617; color: #fff; font-size: 16px; text-align: center;
-      margin: 10px 0; font-weight: 800; letter-spacing: 2px;
+    .card h3 { margin: 0 0 8px; font-size: 18px; }
+    .card p { margin: 0 0 12px; font-size: 12px; color: #94a3b8; line-height: 1.6; }
+    .card input {
+      width: 100%; padding: 12px; border-radius: 12px;
+      border: 1px solid #334155; background: #020617; color: #fff;
+      font-size: 16px; text-align: center; font-weight: 800; letter-spacing: 2px;
+      margin-bottom: 10px;
     }
-    .btn {
-      width: 100%; border: 0; border-radius: 12px; padding: 12px;
-      font-size: 15px; font-weight: 800; cursor: pointer;
-      background: #0284c7; color: #fff; margin-top: 6px;
-    }
-    .btn.green { background: #16a34a; }
-    .shoot-btn {
-      position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
-      z-index: 20; width: 92px; height: 92px; border-radius: 50%;
-      border: 4px solid #fff; background: rgba(239, 68, 68, 0.88);
-      color: #fff; font-size: 18px; font-weight: 900; cursor: pointer;
-    }
-    .shoot-btn:active { transform: translateX(-50%) scale(0.92); }
-    .flash {
-      position: fixed; inset: 0; background: rgba(239,68,68,0.45);
-      z-index: 15; pointer-events: none; opacity: 0; transition: 0.15s;
-    }
+    .card .btn { width: 100%; margin-top: 6px; padding: 12px; }
+    .btn-green { background: #15803d; border-color: #22c55e; }
+    .btn-blue { background: #0369a1; border-color: #38bdf8; }
+    .msg { margin-top: 10px; font-size: 12px; color: #facc15; min-height: 18px; }
   </style>
 </head>
 <body>
@@ -72,105 +124,226 @@
   <div class="crosshair"></div>
   <div class="flash" id="flash"></div>
 
-  <div class="panel">
-    <span>دمك: <b id="myHp">100</b></span>
-    <span>دم الخصم: <b id="enemyHp">100</b></span>
-    <span id="status">غير متصل</span>
+  <!-- الشريط العلوي -->
+  <div class="top-hud">
+    <div class="hud-row">
+      <div class="pill">
+        <span>الصحة</span>
+        <div class="hp-wrap">
+          <b id="hpText">100</b>
+          <div class="hp-bar"><div class="hp-fill" id="hpFill"></div></div>
+        </div>
+      </div>
+      <div class="pill">المخزن: <span id="ammoText">30 / 90</span></div>
+    </div>
+    <div class="hud-row">
+      <div class="pill">إصاباتك: <b id="hitsText">0</b></div>
+      <div class="pill status-off" id="connStatus">غير متصل</div>
+      <div class="pill" id="timerText">02:00</div>
+    </div>
   </div>
 
-  <button class="shoot-btn" id="shootBtn" type="button">إطلاق</button>
+  <!-- أزرار اللعب السفلية -->
+  <div class="bottom-hud">
+    <div class="combat-row">
+      <div class="side-btns">
+        <div class="mini-row">
+          <button class="btn btn-reload" id="reloadBtn" type="button">مخزن</button>
+          <button class="btn btn-scope" id="scopeBtn" type="button">منظار</button>
+        </div>
+        <button class="btn btn-hit" id="hitSelfBtn" type="button">تلقيت إصابة -20</button>
+      </div>
+      <button class="btn btn-shoot" id="shootBtn" type="button">إطلاق</button>
+    </div>
 
-  <div class="room-box" id="lobby">
+    <div class="util-row">
+      <button class="btn" id="connectBtn" type="button">ربط خصم</button>
+      <button class="btn" id="camBtn" type="button">الكاميرا</button>
+      <button class="btn" id="newRoundBtn" type="button">جولة جديدة</button>
+      <button class="btn" id="fsBtn" type="button">ملء الشاشة</button>
+    </div>
+  </div>
+
+  <!-- نافذة ربط الخصم -->
+  <div class="modal hidden" id="linkModal">
     <div class="card">
-      <h2 style="margin:0 0 8px;">AR Shooter — ربط الخصم</h2>
-      <p style="font-size:13px;color:#94a3b8;margin:0 0 12px;">
-        اختر كود غرفة مشترك، واحد يضغط <b>إنشاء</b> والثاني يضغط <b>انضمام</b>
-      </p>
-      <input id="roomCode" type="text" placeholder="مثال: 5566" value="5566">
-      <button class="btn green" id="hostBtn" type="button">إنشاء غرفة</button>
-      <button class="btn" id="joinBtn" type="button">انضمام لغرفة الخصم</button>
-      <div id="lobbyMsg" style="margin-top:10px;font-size:12px;color:#facc15;"></div>
+      <h3>ربط الخصم (أونلاين)</h3>
+      <p>اكتب نفس كود الغرفة عندك وعند خصمك.<br>واحد يضغط <b>إنشاء غرفة</b> والثاني يضغط <b>انضمام</b>.</p>
+      <input id="roomCode" type="text" placeholder="مثال: p1" value="p1">
+      <button class="btn btn-green" id="hostBtn" type="button">إنشاء غرفة</button>
+      <button class="btn btn-blue" id="joinBtn" type="button">انضمام لغرفة الخصم</button>
+      <button class="btn" id="closeModalBtn" type="button">إغلاق</button>
+      <div class="msg" id="linkMsg"></div>
     </div>
   </div>
 
   <script>
     let peer = null, conn = null;
-    let myHp = 100, enemyHp = 100;
+    let hp = 100, mag = 30, reserve = 90, hits = 0;
+    let secondsLeft = 120, timerId = null, camStream = null;
 
-    const myHpEl = document.getElementById("myHp");
-    const enemyHpEl = document.getElementById("enemyHp");
-    const statusEl = document.getElementById("status");
-    const lobby = document.getElementById("lobby");
-    const lobbyMsg = document.getElementById("lobbyMsg");
+    const hpText = document.getElementById("hpText");
+    const hpFill = document.getElementById("hpFill");
+    const ammoText = document.getElementById("ammoText");
+    const hitsText = document.getElementById("hitsText");
+    const connStatus = document.getElementById("connStatus");
+    const timerText = document.getElementById("timerText");
     const flash = document.getElementById("flash");
+    const linkModal = document.getElementById("linkModal");
+    const linkMsg = document.getElementById("linkMsg");
 
-    async function startCamera() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "environment" },
-          audio: false
-        });
-        document.getElementById("cam").srcObject = stream;
-      } catch (e) {
-        lobbyMsg.textContent = "تعذّر تشغيل الكاميرا (تأكد من الصلاحيات و HTTPS).";
-      }
+    function updateUI() {
+      hpText.textContent = hp;
+      hpFill.style.width = hp + "%";
+      hpFill.style.background = hp > 50 ? "#22c55e" : hp > 25 ? "#f59e0b" : "#ef4444";
+      ammoText.textContent = `${mag} / ${reserve}`;
+      hitsText.textContent = hits;
+      const m = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
+      const s = String(secondsLeft % 60).padStart(2, "0");
+      timerText.textContent = `${m}:${s}`;
     }
 
-    function setupConn(c) {
+    function startTimer() {
+      clearInterval(timerId);
+      timerId = setInterval(() => {
+        if (secondsLeft > 0) { secondsLeft--; updateUI(); }
+        else clearInterval(timerId);
+      }, 1000);
+    }
+
+    function setConnected(ok, text) {
+      connStatus.textContent = text || (ok ? "متصل" : "غير متصل");
+      connStatus.className = "pill " + (ok ? "status-on" : "status-off");
+    }
+
+    function hurtFlash() {
+      flash.style.opacity = "1";
+      setTimeout(() => flash.style.opacity = "0", 140);
+    }
+
+    function applyDamage(dmg) {
+      hp = Math.max(0, hp - dmg);
+      hurtFlash();
+      updateUI();
+      if (hp <= 0) setConnected(Boolean(conn && conn.open), "انتهت صحتك!");
+    }
+
+    function bindConn(c) {
       conn = c;
       conn.on("open", () => {
-        statusEl.textContent = "متصل بالخصم";
-        lobby.classList.add("hidden");
-        startCamera();
+        setConnected(true, "متصل بالخصم");
+        linkMsg.textContent = "تم الاتصال بنجاح!";
+        setTimeout(() => linkModal.classList.add("hidden"), 450);
       });
       conn.on("data", (data) => {
-        if (data && data.type === "HIT") {
-          myHp = Math.max(0, myHp - (data.dmg || 20));
-          myHpEl.textContent = myHp;
-          flash.style.opacity = "1";
-          setTimeout(() => flash.style.opacity = "0", 140);
-          if (myHp <= 0) statusEl.textContent = "خسرت الجولة!";
-        }
+        if (!data) return;
+        if (data.type === "HIT") applyDamage(data.dmg || 20);
+        if (data.type === "RESET") resetLocal();
       });
-      conn.on("close", () => {
-        statusEl.textContent = "انقطع الاتصال";
-      });
+      conn.on("close", () => setConnected(false, "انقطع الاتصال"));
+      conn.on("error", () => setConnected(false, "خطأ اتصال"));
     }
 
+    function resetLocal() {
+      hp = 100; mag = 30; reserve = 90; hits = 0; secondsLeft = 120;
+      startTimer();
+      updateUI();
+      if (conn && conn.open) setConnected(true, "متصل بالخصم");
+    }
+
+    // أزرار نافذة الربط
+    document.getElementById("connectBtn").addEventListener("click", () => {
+      linkMsg.textContent = "";
+      linkModal.classList.remove("hidden");
+    });
+    document.getElementById("closeModalBtn").addEventListener("click", () => {
+      linkModal.classList.add("hidden");
+    });
+
     document.getElementById("hostBtn").addEventListener("click", () => {
-      const id = "ar-shoot-" + document.getElementById("roomCode").value.trim();
-      lobbyMsg.textContent = "جاري إنشاء الغرفة وانتظار الخصم...";
+      const code = document.getElementById("roomCode").value.trim();
+      if (!code) return linkMsg.textContent = "اكتب كود الغرفة أولاً.";
+      const id = "arcombat-" + code;
+      if (peer) peer.destroy();
+      linkMsg.textContent = "جاري إنشاء الغرفة...";
       peer = new Peer(id);
       peer.on("open", () => {
-        lobbyMsg.textContent = "الغرفة جاهزة! أخبر خصمك يضغط انضمام على نفس الكود.";
+        linkMsg.textContent = `الغرفة جاهزة (${code}). خلّي خصمك يضغط انضمام.`;
       });
-      peer.on("connection", setupConn);
+      peer.on("connection", bindConn);
       peer.on("error", (err) => {
-        lobbyMsg.textContent = "خطأ في الربط: " + err.type;
+        linkMsg.textContent = "خطأ: " + (err.type || err.message);
       });
     });
 
     document.getElementById("joinBtn").addEventListener("click", () => {
-      const id = "ar-shoot-" + document.getElementById("roomCode").value.trim();
-      lobbyMsg.textContent = "جاري الاتصال بالغرفة...";
+      const code = document.getElementById("roomCode").value.trim();
+      if (!code) return linkMsg.textContent = "اكتب كود الغرفة أولاً.";
+      const id = "arcombat-" + code;
+      if (peer) peer.destroy();
+      linkMsg.textContent = "جاري الاتصال بالخصم...";
       peer = new Peer();
-      peer.on("open", () => {
-        const c = peer.connect(id);
-        setupConn(c);
-      });
+      peer.on("open", () => bindConn(peer.connect(id)));
       peer.on("error", (err) => {
-        lobbyMsg.textContent = "خطأ في الانضمام: " + err.type;
+        linkMsg.textContent = "خطأ انضمام: " + (err.type || err.message);
       });
     });
 
+    // أزرار اللعب
     document.getElementById("shootBtn").addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      if (!conn || !conn.open) return;
-      enemyHp = Math.max(0, enemyHp - 20);
-      enemyHpEl.textContent = enemyHp;
-      conn.send({ type: "HIT", dmg: 20 });
-      if (enemyHp <= 0) statusEl.textContent = "فزت بالجولة!";
+      if (mag <= 0) return;
+      mag--;
+      hits++;
+      if (conn && conn.open) conn.send({ type: "HIT", dmg: 20 });
+      updateUI();
     });
+
+    document.getElementById("reloadBtn").addEventListener("click", () => {
+      const need = 30 - mag;
+      const take = Math.min(need, reserve);
+      mag += take; reserve -= take;
+      updateUI();
+    });
+
+    document.getElementById("scopeBtn").addEventListener("click", () => {
+      document.body.classList.toggle("scope");
+    });
+
+    document.getElementById("hitSelfBtn").addEventListener("click", () => {
+      applyDamage(20);
+    });
+
+    document.getElementById("newRoundBtn").addEventListener("click", () => {
+      resetLocal();
+      if (conn && conn.open) conn.send({ type: "RESET" });
+    });
+
+    document.getElementById("camBtn").addEventListener("click", async () => {
+      const video = document.getElementById("cam");
+      if (camStream) {
+        camStream.getTracks().forEach(t => t.stop());
+        camStream = null; video.srcObject = null; return;
+      }
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" }, audio: false
+        });
+        video.srcObject = camStream;
+      } catch {
+        alert("تعذّر تشغيل الكاميرا — تأكد من السماح بالصلاحية.");
+      }
+    });
+
+    document.getElementById("fsBtn").addEventListener("click", async () => {
+      try {
+        if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+        else await document.exitFullscreen();
+      } catch {}
+    });
+
+    updateUI();
+    startTimer();
   </script>
 </body>
 </html>
